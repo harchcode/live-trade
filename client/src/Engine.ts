@@ -385,52 +385,36 @@ export class Engine {
 
         if (this.fpsEl) {
           this.fpsEl.innerText = `FPS: ${this.fps}`;
-          this.fpsEl.style.color =
-            this.fps >= 50
-              ? APP_CONFIG.UI_COLORS.TEXT_GREEN
-              : this.fps >= 30
-                ? APP_CONFIG.UI_COLORS.TEXT_YELLOW
-                : APP_CONFIG.UI_COLORS.TEXT_RED;
+          this.fpsEl.style.color = this.fps >= 50 ? "#00e676" : this.fps >= 30 ? "#ffb300" : "#ff1744";
         }
 
         if (this.wsManager) {
           // Memory
           const memCounter = document.getElementById("mem-counter");
-          const perf = performance as Performance & {
-            memory?: { usedJSHeapSize: number };
-          };
+          const perf = performance as Performance & { memory?: { usedJSHeapSize: number }; };
           if (memCounter && perf.memory) {
             const used = Math.round(perf.memory.usedJSHeapSize / 1024 / 1024);
             memCounter.innerText = `Mem: ${used} MB`;
           }
 
           // Data/s (Bandwidth)
-          const bytesPerSec =
-            (this.wsManager.totalBytesReceived - this.lastBytesCount) /
-            elapsedSec;
+          const bytesPerSec = (this.wsManager.totalBytesReceived - this.lastBytesCount) / elapsedSec;
           this.lastBytesCount = this.wsManager.totalBytesReceived;
           const kbps = (bytesPerSec / 1024).toFixed(1);
-
+          
           const dataCounter = document.getElementById("data-counter");
           if (dataCounter) {
-            const isHigh =
-              bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
+            const isHigh = bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
             dataCounter.innerText = `Data: ${kbps} KB/s${isHigh ? " ⚠️" : ""}`;
-            dataCounter.style.color = isHigh
-              ? APP_CONFIG.UI_COLORS.TEXT_RED
-              : APP_CONFIG.UI_COLORS.TEXT_NORMAL;
+            dataCounter.style.color = isHigh ? "var(--color-sell, #ff1744)" : "var(--text-secondary, #8b8b9e)";
           }
 
           // Trades/s
-          const tradesPerSec = Math.round(
-            (this.wsManager.totalTradesReceived - this.lastTradeCount) /
-              elapsedSec
-          );
+          const tradesPerSec = Math.round((this.wsManager.totalTradesReceived - this.lastTradeCount) / elapsedSec);
           this.lastTradeCount = this.wsManager.totalTradesReceived;
 
           const tradeCounter = document.getElementById("trade-counter");
-          if (tradeCounter)
-            tradeCounter.innerText = `Trades/s: ${tradesPerSec}`;
+          if (tradeCounter) tradeCounter.innerText = `Trades/s: ${tradesPerSec}`;
         }
       }
     }

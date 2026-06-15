@@ -29,10 +29,10 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <div class="hud-left">
       <div id="ws-status" style="color: var(--color-sell, #ff1744); font-family: Inter, sans-serif; font-size: 14px; font-weight: 600;">🔴 Connecting...</div>
       <div id="fps-counter" style="color: var(--color-buy, #00e676); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; font-weight: bold;">FPS: --</div>
-      <div id="trade-counter" style="color: ${APP_CONFIG.UI_COLORS.TEXT_NORMAL}; font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; font-weight: bold;">Trades/s: 0</div>
-      <div id="mem-counter" style="color: ${APP_CONFIG.UI_COLORS.TEXT_NORMAL}; font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; font-weight: bold;">Mem: -- MB</div>
-      <div id="widget-counter" style="color: ${APP_CONFIG.UI_COLORS.TEXT_NORMAL}; font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; font-weight: bold;">Widgets: 0/50</div>
-      <div id="data-counter" style="color: ${APP_CONFIG.UI_COLORS.TEXT_NORMAL}; font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; font-weight: bold; transition: color 0.3s ease;">Data: 0 KB/s</div>
+      <div id="trade-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px;">Trades/s: 0</div>
+      <div id="mem-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px;">Mem: -- MB</div>
+      <div id="widget-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px;">Widgets: 0/50</div>
+      <div id="data-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; transition: color 0.3s ease;">Data: 0 KB/s</div>
     </div>
 
     <!-- Bottom right footer -->
@@ -84,11 +84,11 @@ wsManager.onStatusChange = status => {
   if (status === "connected") {
     hasConnectedOnce = true;
     wsStatus.innerText = "🟢 Connected";
-    wsStatus.style.color = APP_CONFIG.UI_COLORS.TEXT_GREEN;
+    wsStatus.style.color = "var(--color-buy, #00e676)";
     bootWarning.style.display = "none";
   } else {
     wsStatus.innerText = "🔴 Reconnecting...";
-    wsStatus.style.color = APP_CONFIG.UI_COLORS.STATUS_RECONNECTING;
+    wsStatus.style.color = "var(--color-sell, #ff1744)";
 
     // Only show the massive "Server Booting" popup if we've NEVER connected before.
     // If we lose connection mid-way, just rely on the HUD icon.

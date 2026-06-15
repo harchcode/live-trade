@@ -60,14 +60,11 @@ body {
   align-items: flex-start;
   gap: 6px;
   height: auto;
-}
-
-.hud-left > div {
-  text-shadow: 
-    -1px -1px 0 rgba(0,0,0,0.7),  
-     1px -1px 0 rgba(0,0,0,0.7),
-    -1px  1px 0 rgba(0,0,0,0.7),
-     1px  1px 0 rgba(0,0,0,0.7);
+  background: var(--hud-bg, rgba(30, 30, 35, 0.85));
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  backdrop-filter: blur(8px);
 }
 
 .hud-right {
@@ -92,6 +89,7 @@ body {
   .hud-left {
     top: 10px;
     left: 10px;
+    padding: 8px 12px;
   }
   
   .hud-left > div {
