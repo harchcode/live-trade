@@ -1,6 +1,6 @@
 import { Widget } from "./Widget";
 import type { WSManager } from "./WSManager";
-import { APP_CONFIG, WIDGET_LAYOUT } from "./constants";
+import { APP_CONFIG, UI_COLORS, WIDGET_LAYOUT } from "./constants";
 import { getTheme } from "./theme";
 
 export class Engine {
@@ -14,7 +14,12 @@ export class Engine {
   // Camera State
   private cameraX = 0;
   private cameraY = 0;
+  private cameraZoom = 1;
   private isPanning = false;
+
+  // Multi-touch Zoom State
+  private activePointers = new Map<number, PointerEvent>();
+  private lastPinchDistance: number | null = null;
 
   // Interactivity State
   private activeWidget: Widget | null = null;
@@ -80,8 +85,10 @@ export class Engine {
 
     this.canvas.style.touchAction = "none"; // Critical for mobile touch dragging
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
+    this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerUp);
 
     this.loop();
   }
@@ -125,8 +132,8 @@ export class Engine {
   }
 
   public addWidget(widget: Widget) {
-    widget.x -= this.cameraX;
-    widget.y -= this.cameraY;
+    widget.x = (widget.x - this.cameraX) / this.cameraZoom;
+    widget.y = (widget.y - this.cameraY) / this.cameraZoom;
     this.widgets.push(widget);
     this.activeWidget = widget;
     this.syncScrollOverlay();
@@ -159,11 +166,13 @@ export class Engine {
 
     const headerHeight = WIDGET_LAYOUT.HEADER_HEIGHT;
     const inset = WIDGET_LAYOUT.INSET;
-    // Update the absolute position of the wrapper using camera offset
-    this.scrollOverlay.style.left = `${this.activeWidget.x + this.cameraX + 2}px`;
-    this.scrollOverlay.style.top = `${this.activeWidget.y + this.cameraY + WIDGET_LAYOUT.HEADER_HEIGHT}px`;
+    // Update the absolute position of the wrapper using camera offset and zoom
+    this.scrollOverlay.style.left = `${this.activeWidget.x * this.cameraZoom + this.cameraX + 2 * this.cameraZoom}px`;
+    this.scrollOverlay.style.top = `${this.activeWidget.y * this.cameraZoom + this.cameraY + WIDGET_LAYOUT.HEADER_HEIGHT * this.cameraZoom}px`;
     this.scrollOverlay.style.width = `${this.activeWidget.width - inset * 2}px`;
     this.scrollOverlay.style.height = `${this.activeWidget.height - headerHeight - inset}px`; // Leave bottom space for handle
+    this.scrollOverlay.style.transform = `scale(${this.cameraZoom})`;
+    this.scrollOverlay.style.transformOrigin = "top left";
     this.scrollOverlay.style.display = "block";
 
     const tradesHeight =
@@ -181,12 +190,64 @@ export class Engine {
 
   // --- INTERACTION LOGIC ---
 
-  private onPointerDown = (e: PointerEvent) => {
+  private getPinchDistance(): number {
+    const pts = Array.from(this.activePointers.values());
+    if (pts.length < 2) return 0;
+    const dx = pts[0].clientX - pts[1].clientX;
+    const dy = pts[0].clientY - pts[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  private getPinchCenter(): { screenX: number; screenY: number } {
+    const pts = Array.from(this.activePointers.values());
+    const rect = this.canvas.getBoundingClientRect();
+    const cx = (pts[0].clientX + pts[1].clientX) / 2 - rect.left;
+    const cy = (pts[0].clientY + pts[1].clientY) / 2 - rect.top;
+    return { screenX: cx, screenY: cy };
+  }
+
+  private zoomAt(screenX: number, screenY: number, newZoom: number) {
+    const worldX = (screenX - this.cameraX) / this.cameraZoom;
+    const worldY = (screenY - this.cameraY) / this.cameraZoom;
+
+    this.cameraZoom = newZoom;
+
+    this.cameraX = screenX - worldX * this.cameraZoom;
+    this.cameraY = screenY - worldY * this.cameraZoom;
+
+    this.syncScrollOverlay();
+  }
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault(); // Prevent page scroll
     const rect = this.canvas.getBoundingClientRect();
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
-    const x = screenX - this.cameraX;
-    const y = screenY - this.cameraY;
+
+    const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
+    const delta = -e.deltaY * zoomSensitivity;
+    let newZoom = this.cameraZoom * (1 + delta);
+    newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+
+    this.zoomAt(screenX, screenY, newZoom);
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.activePointers.set(e.pointerId, e);
+
+    if (this.activePointers.size >= 2) {
+      this.lastPinchDistance = this.getPinchDistance();
+      this.isPanning = false;
+      this.activeWidget = null;
+      this.scrollOverlay.style.display = "none";
+      return;
+    }
+
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const x = (screenX - this.cameraX) / this.cameraZoom;
+    const y = (screenY - this.cameraY) / this.cameraZoom;
 
     for (let i = this.widgets.length - 1; i >= 0; i--) {
       const widget = this.widgets[i];
@@ -256,11 +317,31 @@ export class Engine {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    this.activePointers.set(e.pointerId, e);
+
+    if (this.activePointers.size >= 2 && this.lastPinchDistance !== null) {
+      const currentDist = this.getPinchDistance();
+      if (currentDist > 0) {
+        const deltaDist = currentDist - this.lastPinchDistance;
+        const rawDelta = deltaDist / currentDist;
+        const sensitivity = APP_CONFIG.PINCH_ZOOM_SENSITIVITY;
+        const zoomDelta = rawDelta * sensitivity;
+
+        let newZoom = this.cameraZoom * (1 + zoomDelta);
+        newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+
+        const center = this.getPinchCenter();
+        this.zoomAt(center.screenX, center.screenY, newZoom);
+      }
+      this.lastPinchDistance = currentDist;
+      return;
+    }
+
     const rect = this.canvas.getBoundingClientRect();
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
-    const x = screenX - this.cameraX;
-    const y = screenY - this.cameraY;
+    const x = (screenX - this.cameraX) / this.cameraZoom;
+    const y = (screenY - this.cameraY) / this.cameraZoom;
 
     if (this.isPanning) {
       this.cameraX += screenX - this.dragStartX;
@@ -349,6 +430,11 @@ export class Engine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.activePointers.delete(e.pointerId);
+    if (this.activePointers.size < 2) {
+      this.lastPinchDistance = null;
+    }
+
     if (this.isPanning) {
       this.isPanning = false;
       this.canvas.style.cursor = "default";
@@ -360,8 +446,8 @@ export class Engine {
         const rect = this.canvas.getBoundingClientRect();
         const screenX = e.clientX - rect.left;
         const screenY = e.clientY - rect.top;
-        const x = screenX - this.cameraX;
-        const y = screenY - this.cameraY;
+        const x = (screenX - this.cameraX) / this.cameraZoom;
+        const y = (screenY - this.cameraY) / this.cameraZoom;
         const dx = x - this.dragStartX;
         const dy = y - this.dragStartY;
         const distance = Math.sqrt(dx * dx + dy * dy);
@@ -441,8 +527,8 @@ export class Engine {
               bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
             dataCounter.innerText = `Data: ${kbps} KB/s${isHigh ? " ⚠️" : ""}`;
             dataCounter.style.color = isHigh
-              ? "var(--color-sell, #ff1744)"
-              : "var(--text-secondary, #8b8b9e)";
+              ? UI_COLORS.TEXT_WARNING
+              : UI_COLORS.TEXT_NORMAL;
           }
 
           // Trades/s
@@ -475,13 +561,22 @@ export class Engine {
     if (this.gridPattern) {
       this.ctx.save();
       this.ctx.translate(this.cameraX, this.cameraY);
+      this.ctx.scale(this.cameraZoom, this.cameraZoom);
       this.ctx.fillStyle = this.gridPattern;
-      this.ctx.fillRect(-this.cameraX, -this.cameraY, rect.width, rect.height);
+      const fillW = rect.width / this.cameraZoom;
+      const fillH = rect.height / this.cameraZoom;
+      this.ctx.fillRect(
+        -this.cameraX / this.cameraZoom,
+        -this.cameraY / this.cameraZoom,
+        fillW,
+        fillH
+      );
       this.ctx.restore();
     }
 
     this.ctx.save();
     this.ctx.translate(this.cameraX, this.cameraY);
+    this.ctx.scale(this.cameraZoom, this.cameraZoom);
 
     for (const widget of this.widgets) {
       if (widget === this.activeWidget) {
@@ -493,11 +588,16 @@ export class Engine {
       }
 
       // Widget Culling (World Space vs Screen Bounds)
+      const worldLeft = -this.cameraX / this.cameraZoom;
+      const worldRight = (-this.cameraX + rect.width) / this.cameraZoom;
+      const worldTop = -this.cameraY / this.cameraZoom;
+      const worldBottom = (-this.cameraY + rect.height) / this.cameraZoom;
+
       if (
-        widget.x + widget.width > -this.cameraX &&
-        widget.x < -this.cameraX + rect.width &&
-        widget.y + widget.height > -this.cameraY &&
-        widget.y < -this.cameraY + rect.height
+        widget.x + widget.width > worldLeft &&
+        widget.x < worldRight &&
+        widget.y + widget.height > worldTop &&
+        widget.y < worldBottom
       ) {
         widget.draw(this.ctx, widget === this.activeWidget);
       }
