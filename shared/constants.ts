@@ -11,7 +11,13 @@ export const APP_CONFIG = {
     : "ws://localhost:8080",
   TRADE_BYTE_SIZE: 27,
   FPS_THROTTLE_MS: 1000,
-  HIGH_BANDWIDTH_WARNING_KBPS: 5
+  HIGH_BANDWIDTH_WARNING_KBPS: 5,
+  UI_COLORS: {
+    TEXT_NORMAL: "#ffffff",
+    TEXT_RED: "#fca5a5",
+    TEXT_YELLOW: "#fde68a",
+    TEXT_GREEN: "#86efac"
+  }
 };
 
 export const WIDGET_LAYOUT = {
