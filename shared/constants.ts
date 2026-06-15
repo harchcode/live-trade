@@ -34,6 +34,15 @@ export const COLUMN_POSITIONS = {
   PRICE_WILDCARD_X: 305
 };
 
+export const UI_COLORS = {
+  TEXT_NORMAL: "#ffffff",
+  TEXT_WARNING: "#ff1744",
+  STATUS_CONNECTED: "#00e676",
+  STATUS_RECONNECTING: "#ff1744",
+  GRID_DARK: "rgba(255, 255, 255, 0.15)",
+  GRID_LIGHT: "rgba(0, 0, 0, 0.1)"
+};
+
 export const SPARKLINE = {
   MAX_POINTS: 50,
   HEIGHT: 24,

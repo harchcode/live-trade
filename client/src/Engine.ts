@@ -118,7 +118,7 @@ export class Engine {
 
     ctx.fillStyle = t.grid;
     ctx.beginPath();
-    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.arc(15, 15, 1, 0, Math.PI * 2);
     ctx.fill();
 
     this.gridPattern = this.ctx.createPattern(cache, "repeat");
@@ -263,8 +263,8 @@ export class Engine {
     const y = screenY - this.cameraY;
 
     if (this.isPanning) {
-      this.cameraX += (screenX - this.dragStartX);
-      this.cameraY += (screenY - this.dragStartY);
+      this.cameraX += screenX - this.dragStartX;
+      this.cameraY += screenY - this.dragStartY;
       this.dragStartX = screenX;
       this.dragStartY = screenY;
       this.syncScrollOverlay();
@@ -413,36 +413,48 @@ export class Engine {
 
         if (this.fpsEl) {
           this.fpsEl.innerText = `FPS: ${this.fps}`;
-          this.fpsEl.style.color = this.fps >= 50 ? "#00e676" : this.fps >= 30 ? "#ffb300" : "#ff1744";
+          this.fpsEl.style.color =
+            this.fps >= 50 ? "#00e676" : this.fps >= 30 ? "#ffb300" : "#ff1744";
         }
 
         if (this.wsManager) {
           // Memory
           const memCounter = document.getElementById("mem-counter");
-          const perf = performance as Performance & { memory?: { usedJSHeapSize: number }; };
+          const perf = performance as Performance & {
+            memory?: { usedJSHeapSize: number };
+          };
           if (memCounter && perf.memory) {
             const used = Math.round(perf.memory.usedJSHeapSize / 1024 / 1024);
             memCounter.innerText = `Mem: ${used} MB`;
           }
 
           // Data/s (Bandwidth)
-          const bytesPerSec = (this.wsManager.totalBytesReceived - this.lastBytesCount) / elapsedSec;
+          const bytesPerSec =
+            (this.wsManager.totalBytesReceived - this.lastBytesCount) /
+            elapsedSec;
           this.lastBytesCount = this.wsManager.totalBytesReceived;
           const kbps = (bytesPerSec / 1024).toFixed(1);
-          
+
           const dataCounter = document.getElementById("data-counter");
           if (dataCounter) {
-            const isHigh = bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
+            const isHigh =
+              bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
             dataCounter.innerText = `Data: ${kbps} KB/s${isHigh ? " ⚠️" : ""}`;
-            dataCounter.style.color = isHigh ? "var(--color-sell, #ff1744)" : "var(--text-secondary, #8b8b9e)";
+            dataCounter.style.color = isHigh
+              ? "var(--color-sell, #ff1744)"
+              : "var(--text-secondary, #8b8b9e)";
           }
 
           // Trades/s
-          const tradesPerSec = Math.round((this.wsManager.totalTradesReceived - this.lastTradeCount) / elapsedSec);
+          const tradesPerSec = Math.round(
+            (this.wsManager.totalTradesReceived - this.lastTradeCount) /
+              elapsedSec
+          );
           this.lastTradeCount = this.wsManager.totalTradesReceived;
 
           const tradeCounter = document.getElementById("trade-counter");
-          if (tradeCounter) tradeCounter.innerText = `Trades/s: ${tradesPerSec}`;
+          if (tradeCounter)
+            tradeCounter.innerText = `Trades/s: ${tradesPerSec}`;
         }
       }
     }
@@ -450,7 +462,7 @@ export class Engine {
     const rect = this.canvas.getBoundingClientRect();
 
     // Check for theme changes to regenerate pattern
-    const currentThemeName = localStorage.getItem("theme") || "dark";
+    const currentThemeName = localStorage.getItem("theme") || "light";
     if (this.lastThemeName !== currentThemeName) {
       this.lastThemeName = currentThemeName;
       this.updateGridPattern();
