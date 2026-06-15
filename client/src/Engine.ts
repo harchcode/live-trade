@@ -73,9 +73,10 @@ export class Engine {
     this.resize();
     window.addEventListener("resize", () => this.resize());
 
-    this.canvas.addEventListener("mousedown", this.onMouseDown);
-    window.addEventListener("mousemove", this.onMouseMove);
-    window.addEventListener("mouseup", this.onMouseUp);
+    this.canvas.style.touchAction = "none"; // Critical for mobile touch dragging
+    this.canvas.addEventListener("pointerdown", this.onPointerDown);
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
 
     this.loop();
   }
@@ -178,7 +179,7 @@ export class Engine {
 
   // --- INTERACTION LOGIC ---
 
-  private onMouseDown = (e: MouseEvent) => {
+  private onPointerDown = (e: PointerEvent) => {
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -246,7 +247,7 @@ export class Engine {
     this.syncScrollOverlay();
   };
 
-  private onMouseMove = (e: MouseEvent) => {
+  private onPointerMove = (e: PointerEvent) => {
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -328,7 +329,7 @@ export class Engine {
     this.canvas.style.cursor = cursor;
   };
 
-  private onMouseUp = (e: MouseEvent) => {
+  private onPointerUp = (e: PointerEvent) => {
     if (this.activeWidget) {
       if (this.isDragging) {
         const rect = this.canvas.getBoundingClientRect();
