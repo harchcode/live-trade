@@ -18,30 +18,39 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <div id="ui-layer" style="position: absolute; top: 0; left: 0; pointer-events: none; width: 100%; height: 100%; z-index: 2;"></div>
     
     <!-- Top HUD for adding widgets -->
-    <div style="position: absolute; top: 20px; right: 20px; z-index: 10; display: flex; gap: 10px;">
+    <div class="hud-right">
       <button id="theme-toggle-btn" style="background: var(--hud-bg, rgba(30, 30, 35, 0.85)); color: var(--text-primary, #fff); border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); padding: 0 12px; border-radius: 6px; cursor: pointer; height: 36px; font-family: Inter, sans-serif; backdrop-filter: blur(8px);">Toggle Theme</button>
-      <div id="widget-counter" style="color: var(--text-secondary, #8b8b9e); font-family: Inter, sans-serif; font-size: 14px; line-height: 36px;">0 / 50 Widgets</div>
       <button id="remove-all-btn" style="background: var(--hud-bg, rgba(30, 30, 35, 0.85)); color: var(--color-sell, #ff1744); border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); padding: 0 16px; border-radius: 6px; font-weight: 600; cursor: pointer; height: 36px; font-family: Inter, sans-serif; backdrop-filter: blur(8px);">Remove All</button>
       <button id="fill-widgets-btn" style="background: var(--hud-bg, rgba(30, 30, 35, 0.85)); color: var(--color-buy, #00e676); border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); padding: 0 16px; border-radius: 6px; font-weight: 600; cursor: pointer; height: 36px; font-family: Inter, sans-serif; backdrop-filter: blur(8px);">Fill 50</button>
       <button id="add-widget-btn" style="background: #00e676; color: #0a0a0c; border: none; padding: 0 16px; border-radius: 6px; font-weight: 600; cursor: pointer; height: 36px; font-family: Inter, sans-serif; box-shadow: 0 4px 12px rgba(0, 230, 118, 0.3);">+ Add Widget</button>
     </div>
 
     <!-- Top left performance HUD -->
-    <div style="position: absolute; top: 20px; left: 20px; z-index: 10; display: flex; gap: 15px; align-items: center; height: 36px;">
+    <div class="hud-left">
       <div id="ws-status" style="color: var(--color-sell, #ff1744); font-family: Inter, sans-serif; font-size: 14px; font-weight: 600;">🔴 Connecting...</div>
       <div id="fps-counter" style="color: var(--color-buy, #00e676); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; font-weight: bold;">FPS: --</div>
       <div id="trade-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px;">Trades/s: 0</div>
       <div id="mem-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px;">Mem: -- MB</div>
+      <div id="widget-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px;">Widgets: 0/50</div>
       <div id="data-counter" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace, sans-serif; font-size: 13px; transition: color 0.3s ease;">Data: 0 KB/s</div>
     </div>
 
-    <!-- Bottom right footer -->
-    <div style="position: absolute; bottom: 20px; right: 20px; z-index: 10;">
-      <a href="https://github.com/harchcode/live-trade" target="_blank" style="color: var(--text-secondary, #8b8b9e); font-family: Inter, sans-serif; font-size: 13px; text-decoration: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--hud-bg, rgba(30, 30, 35, 0.85)); border-radius: 6px; border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); backdrop-filter: blur(8px);">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+    <!-- Bottom right controls & footer -->
+    <div style="position: absolute; bottom: 20px; right: 20px; display: flex; align-items: center; gap: 2px; z-index: 10;">
+      <!-- Camera Controls -->
+      <div class="hud-camera" style="display: flex; align-items: center; gap: 8px; background: var(--hud-bg, rgba(30, 30, 35, 0.85)); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); backdrop-filter: blur(8px);">
+        <button id="center-camera-btn" style="background: transparent; color: var(--text-primary, #fff); border: none; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center;" title="Center View">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v6h6M20 10V4h-6M10 20H4v-6M14 4h6v6"></path></svg>
+        </button>
+        <div style="width: 1px; height: 16px; background: var(--border, rgba(255, 255, 255, 0.1));"></div>
+        <input type="range" id="zoom-slider" min="0.2" max="3.0" step="0.05" value="1.0" style="width: 80px; accent-color: var(--widget-border-active, #2962ff);">
+      </div>
+
+      <!-- GitHub Footer -->
+      <a href="https://github.com/harchcode/live-trade" target="_blank" title="View on GitHub" style="color: var(--text-secondary, #8b8b9e); display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; background: var(--hud-bg, rgba(30, 30, 35, 0.85)); border-radius: 6px; border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); backdrop-filter: blur(8px);">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor">
           <path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
         </svg>
-        View on GitHub
       </a>
     </div>
 
@@ -166,13 +175,30 @@ if (savedLayout) {
       engine.addWidget(widget);
       wsManager.subscribe(widget.symbolId, handler);
     }
-    widgetCounter.innerText = `${engine.getWidgets().length} / ${APP_CONFIG.MAX_WIDGETS} Widgets`;
+    widgetCounter.innerText = `Widgets: ${engine.getWidgets().length}/${APP_CONFIG.MAX_WIDGETS}`;
   } catch (e) {
     console.error("Failed to restore layout", e);
   }
 }
 
 engine.onLayoutChange = saveLayout;
+
+// Handle Camera Controls
+const centerCameraBtn = document.getElementById("center-camera-btn")!;
+const zoomSlider = document.getElementById("zoom-slider") as HTMLInputElement;
+
+centerCameraBtn.addEventListener("click", () => {
+  engine.centerCamera();
+});
+
+zoomSlider.addEventListener("input", e => {
+  const val = parseFloat((e.target as HTMLInputElement).value);
+  engine.setZoom(val);
+});
+
+engine.onZoomChange = zoom => {
+  zoomSlider.value = zoom.toString();
+};
 
 // Handle Add Widget
 addWidgetBtn.addEventListener("click", () => {
@@ -195,7 +221,7 @@ addWidgetBtn.addEventListener("click", () => {
   engine.addWidget(w);
   wsManager.subscribe(w.symbolId, handler);
 
-  widgetCounter.innerText = `${engine.getWidgets().length} / 50 Widgets`;
+  widgetCounter.innerText = `Widgets: ${engine.getWidgets().length}/50`;
 });
 
 function clearAllWidgets() {
@@ -208,7 +234,7 @@ function clearAllWidgets() {
     }
     engine.removeWidget(widget);
   }
-  widgetCounter.innerText = `0 / ${APP_CONFIG.MAX_WIDGETS} Widgets`;
+  widgetCounter.innerText = `Widgets: 0/${APP_CONFIG.MAX_WIDGETS}`;
   saveLayout();
 }
 
@@ -236,7 +262,7 @@ fillWidgetsBtn.addEventListener("click", () => {
     wsManager.subscribe(w.symbolId, handler);
   }
 
-  widgetCounter.innerText = `${APP_CONFIG.MAX_WIDGETS} / ${APP_CONFIG.MAX_WIDGETS} Widgets`;
+  widgetCounter.innerText = `Widgets: ${APP_CONFIG.MAX_WIDGETS}/${APP_CONFIG.MAX_WIDGETS}`;
   saveLayout();
 });
 

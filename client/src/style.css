@@ -48,3 +48,76 @@ body {
   background: var(--scroll-thumb, rgba(255,255,255,0.3));
   border-radius: 2px;
 }
+
+/* Responsive HUD Layout */
+.hud-left {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  height: auto;
+  background: var(--hud-bg, rgba(30, 30, 35, 0.85));
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  backdrop-filter: blur(8px);
+}
+
+.hud-right {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.footer {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  z-index: 10;
+}
+
+/* Mobile responsive adjustments */
+@media (max-width: 768px) {
+  .hud-left {
+    top: 10px;
+    left: 10px;
+    padding: 8px 12px;
+  }
+  
+  .hud-left > div {
+    font-size: 11px !important;
+    line-height: 1 !important;
+  }
+
+  .hud-right {
+    top: 10px;
+    right: 10px;
+    left: auto;
+    bottom: auto;
+    gap: 6px;
+  }
+
+  .hud-right button {
+    padding: 0 8px !important;
+    font-size: 11px !important;
+    height: 28px !important;
+  }
+
+  .footer {
+    bottom: 10px;
+    right: 10px;
+  }
+  
+  .footer a {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+}

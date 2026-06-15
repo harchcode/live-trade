@@ -1,6 +1,6 @@
 import { Widget } from "./Widget";
 import type { WSManager } from "./WSManager";
-import { APP_CONFIG, WIDGET_LAYOUT } from "./constants";
+import { APP_CONFIG, UI_COLORS, WIDGET_LAYOUT } from "./constants";
 import { getTheme } from "./theme";
 
 export class Engine {
@@ -8,8 +8,18 @@ export class Engine {
   private ctx: CanvasRenderingContext2D;
   private widgets: Widget[] = [];
   private dpr: number = 1;
-  private gridCache: HTMLCanvasElement | null = null;
+  private gridPattern: CanvasPattern | null = null;
   private lastThemeName: string = "";
+
+  // Camera State
+  private cameraX = 0;
+  private cameraY = 0;
+  private cameraZoom = 1;
+  private isPanning = false;
+
+  // Multi-touch Zoom State
+  private activePointers = new Map<number, PointerEvent>();
+  private lastPinchDistance: number | null = null;
 
   // Interactivity State
   private activeWidget: Widget | null = null;
@@ -40,6 +50,7 @@ export class Engine {
   public onSymbolClick?: (widget: Widget, x: number, y: number) => void;
   public onCloseClick?: (widget: Widget) => void;
   public onLayoutChange?: () => void;
+  public onZoomChange?: (zoom: number) => void;
 
   constructor(canvasId: string, uiLayerId: string) {
     this.canvas = document.getElementById(canvasId) as HTMLCanvasElement;
@@ -73,9 +84,12 @@ export class Engine {
     this.resize();
     window.addEventListener("resize", () => this.resize());
 
-    this.canvas.addEventListener("mousedown", this.onMouseDown);
-    window.addEventListener("mousemove", this.onMouseMove);
-    window.addEventListener("mouseup", this.onMouseUp);
+    this.canvas.style.touchAction = "none"; // Critical for mobile touch dragging
+    this.canvas.addEventListener("pointerdown", this.onPointerDown);
+    this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerUp);
 
     this.loop();
   }
@@ -95,36 +109,32 @@ export class Engine {
     this.canvas.height = rect.height * this.dpr;
 
     this.ctx.scale(this.dpr, this.dpr);
-    this.updateGridCache(rect.width, rect.height);
+    this.updateGridPattern();
     this.syncScrollOverlay(); // Update positions on resize
   }
 
-  private updateGridCache(width: number, height: number) {
-    if (!this.gridCache) {
-      this.gridCache = document.createElement("canvas");
-    }
-
-    // Scale cache canvas to match DPR for crisp rendering
-    this.gridCache.width = width * this.dpr;
-    this.gridCache.height = height * this.dpr;
-    const ctx = this.gridCache.getContext("2d")!;
+  private updateGridPattern() {
+    const cache = document.createElement("canvas");
+    cache.width = 30 * this.dpr;
+    cache.height = 30 * this.dpr;
+    const ctx = cache.getContext("2d")!;
     ctx.scale(this.dpr, this.dpr);
 
     const t = getTheme();
     ctx.fillStyle = t.bg;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, 30, 30);
 
     ctx.fillStyle = t.grid;
-    for (let x = 0; x < width; x += 30) {
-      for (let y = 0; y < height; y += 30) {
-        ctx.beginPath();
-        ctx.arc(x, y, 1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    ctx.beginPath();
+    ctx.arc(15, 15, 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.gridPattern = this.ctx.createPattern(cache, "repeat");
   }
 
   public addWidget(widget: Widget) {
+    widget.x = (widget.x - this.cameraX) / this.cameraZoom;
+    widget.y = (widget.y - this.cameraY) / this.cameraZoom;
     this.widgets.push(widget);
     this.activeWidget = widget;
     this.syncScrollOverlay();
@@ -147,6 +157,67 @@ export class Engine {
     return this.widgets;
   }
 
+  // --- CAMERA LOGIC ---
+
+  private triggerZoomEvent() {
+    this.onZoomChange?.(this.cameraZoom);
+  }
+
+  public setZoom(zoom: number) {
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = rect.width / 2;
+    const screenY = rect.height / 2;
+    const newZoom = Math.min(Math.max(0.2, zoom), 3.0);
+    this.zoomAt(screenX, screenY, newZoom);
+  }
+
+  public centerCamera() {
+    if (this.widgets.length === 0) {
+      this.cameraX = 0;
+      this.cameraY = 0;
+      this.cameraZoom = 1;
+      this.triggerZoomEvent();
+      this.syncScrollOverlay();
+      return;
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const w of this.widgets) {
+      if (w.x < minX) minX = w.x;
+      if (w.y < minY) minY = w.y;
+      if (w.x + w.width > maxX) maxX = w.x + w.width;
+      if (w.y + w.height > maxY) maxY = w.y + w.height;
+    }
+
+    const boundsW = maxX - minX;
+    const boundsH = maxY - minY;
+    const rect = this.canvas.getBoundingClientRect();
+
+    const padding = 40;
+    const targetW = Math.max(1, rect.width - padding * 2);
+    const targetH = Math.max(1, rect.height - padding * 2);
+
+    const scaleX = targetW / boundsW;
+    const scaleY = targetH / boundsH;
+    let newZoom = Math.min(scaleX, scaleY);
+    newZoom = Math.min(Math.max(0.2, newZoom), 1.0);
+
+    this.cameraZoom = newZoom;
+
+    const centerX = minX + boundsW / 2;
+    const centerY = minY + boundsH / 2;
+
+    this.cameraX = rect.width / 2 - centerX * this.cameraZoom;
+    this.cameraY = rect.height / 2 - centerY * this.cameraZoom;
+
+    this.triggerZoomEvent();
+    this.syncScrollOverlay();
+  }
+
   // --- DOM SCROLL OVERLAYS ---
 
   private syncScrollOverlay() {
@@ -157,10 +228,13 @@ export class Engine {
 
     const headerHeight = WIDGET_LAYOUT.HEADER_HEIGHT;
     const inset = WIDGET_LAYOUT.INSET;
-    this.scrollOverlay.style.left = `${this.activeWidget.x + inset}px`;
-    this.scrollOverlay.style.top = `${this.activeWidget.y + headerHeight}px`;
+    // Update the absolute position of the wrapper using camera offset and zoom
+    this.scrollOverlay.style.left = `${this.activeWidget.x * this.cameraZoom + this.cameraX + 2 * this.cameraZoom}px`;
+    this.scrollOverlay.style.top = `${this.activeWidget.y * this.cameraZoom + this.cameraY + WIDGET_LAYOUT.HEADER_HEIGHT * this.cameraZoom}px`;
     this.scrollOverlay.style.width = `${this.activeWidget.width - inset * 2}px`;
     this.scrollOverlay.style.height = `${this.activeWidget.height - headerHeight - inset}px`; // Leave bottom space for handle
+    this.scrollOverlay.style.transform = `scale(${this.cameraZoom})`;
+    this.scrollOverlay.style.transformOrigin = "top left";
     this.scrollOverlay.style.display = "block";
 
     const tradesHeight =
@@ -178,10 +252,65 @@ export class Engine {
 
   // --- INTERACTION LOGIC ---
 
-  private onMouseDown = (e: MouseEvent) => {
+  private getPinchDistance(): number {
+    const pts = Array.from(this.activePointers.values());
+    if (pts.length < 2) return 0;
+    const dx = pts[0].clientX - pts[1].clientX;
+    const dy = pts[0].clientY - pts[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  private getPinchCenter(): { screenX: number; screenY: number } {
+    const pts = Array.from(this.activePointers.values());
     const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const cx = (pts[0].clientX + pts[1].clientX) / 2 - rect.left;
+    const cy = (pts[0].clientY + pts[1].clientY) / 2 - rect.top;
+    return { screenX: cx, screenY: cy };
+  }
+
+  private zoomAt(screenX: number, screenY: number, newZoom: number) {
+    const worldX = (screenX - this.cameraX) / this.cameraZoom;
+    const worldY = (screenY - this.cameraY) / this.cameraZoom;
+
+    this.cameraZoom = newZoom;
+
+    this.cameraX = screenX - worldX * this.cameraZoom;
+    this.cameraY = screenY - worldY * this.cameraZoom;
+
+    this.triggerZoomEvent();
+    this.syncScrollOverlay();
+  }
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault(); // Prevent page scroll
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+
+    const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
+    const delta = -e.deltaY * zoomSensitivity;
+    let newZoom = this.cameraZoom * (1 + delta);
+    newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+
+    this.zoomAt(screenX, screenY, newZoom);
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.activePointers.set(e.pointerId, e);
+
+    if (this.activePointers.size >= 2) {
+      this.lastPinchDistance = this.getPinchDistance();
+      this.isPanning = false;
+      this.activeWidget = null;
+      this.scrollOverlay.style.display = "none";
+      return;
+    }
+
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const x = (screenX - this.cameraX) / this.cameraZoom;
+    const y = (screenY - this.cameraY) / this.cameraZoom;
 
     for (let i = this.widgets.length - 1; i >= 0; i--) {
       const widget = this.widgets[i];
@@ -241,15 +370,50 @@ export class Engine {
       }
     }
 
-    // Clicked background, clear active widget
+    // Clicked background, trigger panning
     this.activeWidget = null;
+    this.isPanning = true;
+    this.dragStartX = screenX;
+    this.dragStartY = screenY;
+    this.canvas.style.cursor = "grabbing";
     this.syncScrollOverlay();
   };
 
-  private onMouseMove = (e: MouseEvent) => {
+  private onPointerMove = (e: PointerEvent) => {
+    this.activePointers.set(e.pointerId, e);
+
+    if (this.activePointers.size >= 2 && this.lastPinchDistance !== null) {
+      const currentDist = this.getPinchDistance();
+      if (currentDist > 0) {
+        const deltaDist = currentDist - this.lastPinchDistance;
+        const rawDelta = deltaDist / currentDist;
+        const sensitivity = APP_CONFIG.PINCH_ZOOM_SENSITIVITY;
+        const zoomDelta = rawDelta * sensitivity;
+
+        let newZoom = this.cameraZoom * (1 + zoomDelta);
+        newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+
+        const center = this.getPinchCenter();
+        this.zoomAt(center.screenX, center.screenY, newZoom);
+      }
+      this.lastPinchDistance = currentDist;
+      return;
+    }
+
     const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const x = (screenX - this.cameraX) / this.cameraZoom;
+    const y = (screenY - this.cameraY) / this.cameraZoom;
+
+    if (this.isPanning) {
+      this.cameraX += screenX - this.dragStartX;
+      this.cameraY += screenY - this.dragStartY;
+      this.dragStartX = screenX;
+      this.dragStartY = screenY;
+      this.syncScrollOverlay();
+      return;
+    }
 
     if (this.activeWidget) {
       if (this.resizeEdge) {
@@ -328,12 +492,25 @@ export class Engine {
     this.canvas.style.cursor = cursor;
   };
 
-  private onMouseUp = (e: MouseEvent) => {
+  private onPointerUp = (e: PointerEvent) => {
+    this.activePointers.delete(e.pointerId);
+    if (this.activePointers.size < 2) {
+      this.lastPinchDistance = null;
+    }
+
+    if (this.isPanning) {
+      this.isPanning = false;
+      this.canvas.style.cursor = "default";
+      return;
+    }
+
     if (this.activeWidget) {
       if (this.isDragging) {
         const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
+        const screenX = e.clientX - rect.left;
+        const screenY = e.clientY - rect.top;
+        const x = (screenX - this.cameraX) / this.cameraZoom;
+        const y = (screenY - this.cameraY) / this.cameraZoom;
         const dx = x - this.dragStartX;
         const dy = y - this.dragStartY;
         const distance = Math.sqrt(dx * dx + dy * dy);
@@ -385,56 +562,84 @@ export class Engine {
 
         if (this.fpsEl) {
           this.fpsEl.innerText = `FPS: ${this.fps}`;
-          this.fpsEl.style.color = this.fps >= 50 ? "#00e676" : this.fps >= 30 ? "#ffb300" : "#ff1744";
+          this.fpsEl.style.color =
+            this.fps >= 50 ? "#00e676" : this.fps >= 30 ? "#ffb300" : "#ff1744";
         }
 
         if (this.wsManager) {
           // Memory
           const memCounter = document.getElementById("mem-counter");
-          const perf = performance as Performance & { memory?: { usedJSHeapSize: number }; };
+          const perf = performance as Performance & {
+            memory?: { usedJSHeapSize: number };
+          };
           if (memCounter && perf.memory) {
             const used = Math.round(perf.memory.usedJSHeapSize / 1024 / 1024);
             memCounter.innerText = `Mem: ${used} MB`;
           }
 
           // Data/s (Bandwidth)
-          const bytesPerSec = (this.wsManager.totalBytesReceived - this.lastBytesCount) / elapsedSec;
+          const bytesPerSec =
+            (this.wsManager.totalBytesReceived - this.lastBytesCount) /
+            elapsedSec;
           this.lastBytesCount = this.wsManager.totalBytesReceived;
           const kbps = (bytesPerSec / 1024).toFixed(1);
-          
+
           const dataCounter = document.getElementById("data-counter");
           if (dataCounter) {
-            const isHigh = bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
+            const isHigh =
+              bytesPerSec > APP_CONFIG.HIGH_BANDWIDTH_WARNING_KBPS * 1024;
             dataCounter.innerText = `Data: ${kbps} KB/s${isHigh ? " ⚠️" : ""}`;
-            dataCounter.style.color = isHigh ? "var(--color-sell, #ff1744)" : "var(--text-secondary, #8b8b9e)";
+            dataCounter.style.color = isHigh
+              ? UI_COLORS.TEXT_WARNING
+              : "var(--text-secondary)";
           }
 
           // Trades/s
-          const tradesPerSec = Math.round((this.wsManager.totalTradesReceived - this.lastTradeCount) / elapsedSec);
+          const tradesPerSec = Math.round(
+            (this.wsManager.totalTradesReceived - this.lastTradeCount) /
+              elapsedSec
+          );
           this.lastTradeCount = this.wsManager.totalTradesReceived;
 
           const tradeCounter = document.getElementById("trade-counter");
-          if (tradeCounter) tradeCounter.innerText = `Trades/s: ${tradesPerSec}`;
+          if (tradeCounter)
+            tradeCounter.innerText = `Trades/s: ${tradesPerSec}`;
         }
       }
     }
 
     const rect = this.canvas.getBoundingClientRect();
 
-    // Check for theme changes to regenerate cache
-    const currentThemeName = localStorage.getItem("theme") || "dark";
+    // Check for theme changes to regenerate pattern
+    const currentThemeName = localStorage.getItem("theme") || "light";
     if (this.lastThemeName !== currentThemeName) {
       this.lastThemeName = currentThemeName;
-      this.updateGridCache(rect.width, rect.height);
+      this.updateGridPattern();
     }
 
-    if (this.gridCache) {
-      this.ctx.drawImage(this.gridCache, 0, 0, rect.width, rect.height);
-    } else {
-      const t = getTheme();
-      this.ctx.fillStyle = t.bg;
-      this.ctx.fillRect(0, 0, rect.width, rect.height);
+    const t = getTheme();
+    this.ctx.fillStyle = t.bg;
+    this.ctx.fillRect(0, 0, rect.width, rect.height);
+
+    if (this.gridPattern) {
+      this.ctx.save();
+      this.ctx.translate(this.cameraX, this.cameraY);
+      this.ctx.scale(this.cameraZoom, this.cameraZoom);
+      this.ctx.fillStyle = this.gridPattern;
+      const fillW = rect.width / this.cameraZoom;
+      const fillH = rect.height / this.cameraZoom;
+      this.ctx.fillRect(
+        -this.cameraX / this.cameraZoom,
+        -this.cameraY / this.cameraZoom,
+        fillW,
+        fillH
+      );
+      this.ctx.restore();
     }
+
+    this.ctx.save();
+    this.ctx.translate(this.cameraX, this.cameraY);
+    this.ctx.scale(this.cameraZoom, this.cameraZoom);
 
     for (const widget of this.widgets) {
       if (widget === this.activeWidget) {
@@ -445,15 +650,23 @@ export class Engine {
         }
       }
 
+      // Widget Culling (World Space vs Screen Bounds)
+      const worldLeft = -this.cameraX / this.cameraZoom;
+      const worldRight = (-this.cameraX + rect.width) / this.cameraZoom;
+      const worldTop = -this.cameraY / this.cameraZoom;
+      const worldBottom = (-this.cameraY + rect.height) / this.cameraZoom;
+
       if (
-        widget.x + widget.width > 0 &&
-        widget.x < rect.width &&
-        widget.y + widget.height > 0 &&
-        widget.y < rect.height
+        widget.x + widget.width > worldLeft &&
+        widget.x < worldRight &&
+        widget.y + widget.height > worldTop &&
+        widget.y < worldBottom
       ) {
         widget.draw(this.ctx, widget === this.activeWidget);
       }
     }
+
+    this.ctx.restore();
 
     requestAnimationFrame(this.loop);
   };

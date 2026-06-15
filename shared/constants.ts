@@ -11,7 +11,9 @@ export const APP_CONFIG = {
     : "ws://localhost:8080",
   TRADE_BYTE_SIZE: 27,
   FPS_THROTTLE_MS: 1000,
-  HIGH_BANDWIDTH_WARNING_KBPS: 5
+  HIGH_BANDWIDTH_WARNING_KBPS: 5,
+  PINCH_ZOOM_SENSITIVITY: 1.0,
+  WHEEL_ZOOM_SENSITIVITY: 0.001
 };
 
 export const WIDGET_LAYOUT = {
@@ -32,6 +34,16 @@ export const COLUMN_POSITIONS = {
   SIDE_WILDCARD_X: 150,
   PRICE_X: 245, // anchor for right alignment
   PRICE_WILDCARD_X: 305
+};
+
+export const UI_COLORS = {
+  TEXT_NORMAL: "#ffffff",
+  TEXT_SECONDARY: "#8b8b9e",
+  TEXT_WARNING: "#ff1744",
+  STATUS_CONNECTED: "#00e676",
+  STATUS_RECONNECTING: "#ff1744",
+  GRID_DARK: "rgba(255, 255, 255, 0.15)",
+  GRID_LIGHT: "rgba(0, 0, 0, 0.1)"
 };
 
 export const SPARKLINE = {
