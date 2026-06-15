@@ -50,6 +50,7 @@ export class Engine {
   public onSymbolClick?: (widget: Widget, x: number, y: number) => void;
   public onCloseClick?: (widget: Widget) => void;
   public onLayoutChange?: () => void;
+  public onZoomChange?: (zoom: number) => void;
 
   constructor(canvasId: string, uiLayerId: string) {
     this.canvas = document.getElementById(canvasId) as HTMLCanvasElement;
@@ -156,6 +157,67 @@ export class Engine {
     return this.widgets;
   }
 
+  // --- CAMERA LOGIC ---
+
+  private triggerZoomEvent() {
+    this.onZoomChange?.(this.cameraZoom);
+  }
+
+  public setZoom(zoom: number) {
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = rect.width / 2;
+    const screenY = rect.height / 2;
+    const newZoom = Math.min(Math.max(0.2, zoom), 3.0);
+    this.zoomAt(screenX, screenY, newZoom);
+  }
+
+  public centerCamera() {
+    if (this.widgets.length === 0) {
+      this.cameraX = 0;
+      this.cameraY = 0;
+      this.cameraZoom = 1;
+      this.triggerZoomEvent();
+      this.syncScrollOverlay();
+      return;
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const w of this.widgets) {
+      if (w.x < minX) minX = w.x;
+      if (w.y < minY) minY = w.y;
+      if (w.x + w.width > maxX) maxX = w.x + w.width;
+      if (w.y + w.height > maxY) maxY = w.y + w.height;
+    }
+
+    const boundsW = maxX - minX;
+    const boundsH = maxY - minY;
+    const rect = this.canvas.getBoundingClientRect();
+    
+    const padding = 40;
+    const targetW = Math.max(1, rect.width - padding * 2);
+    const targetH = Math.max(1, rect.height - padding * 2);
+
+    const scaleX = targetW / boundsW;
+    const scaleY = targetH / boundsH;
+    let newZoom = Math.min(scaleX, scaleY);
+    newZoom = Math.min(Math.max(0.2, newZoom), 1.0);
+
+    this.cameraZoom = newZoom;
+
+    const centerX = minX + boundsW / 2;
+    const centerY = minY + boundsH / 2;
+
+    this.cameraX = rect.width / 2 - centerX * this.cameraZoom;
+    this.cameraY = rect.height / 2 - centerY * this.cameraZoom;
+
+    this.triggerZoomEvent();
+    this.syncScrollOverlay();
+  }
+
   // --- DOM SCROLL OVERLAYS ---
 
   private syncScrollOverlay() {
@@ -214,7 +276,8 @@ export class Engine {
 
     this.cameraX = screenX - worldX * this.cameraZoom;
     this.cameraY = screenY - worldY * this.cameraZoom;
-
+    
+    this.triggerZoomEvent();
     this.syncScrollOverlay();
   }
 

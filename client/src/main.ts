@@ -45,6 +45,15 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       </a>
     </div>
 
+    <!-- Camera Controls -->
+    <div class="hud-camera" style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--hud-bg, rgba(30, 30, 35, 0.85)); padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); backdrop-filter: blur(8px); z-index: 10;">
+      <button id="center-camera-btn" style="background: transparent; color: var(--text-primary, #fff); border: none; cursor: pointer; font-family: Inter, sans-serif; font-size: 13px; font-weight: 600; padding: 4px 8px; border-radius: 4px;">Center View</button>
+      <div style="width: 1px; height: 20px; background: var(--border, rgba(255, 255, 255, 0.1));"></div>
+      <span style="color: var(--text-secondary, #8b8b9e); font-family: Inter, sans-serif; font-size: 12px;">Zoom</span>
+      <input type="range" id="zoom-slider" min="0.2" max="3.0" step="0.05" value="1.0" style="width: 100px; accent-color: var(--widget-border-active, #2962ff);">
+      <span id="zoom-label" style="color: var(--text-secondary, #8b8b9e); font-family: 'JetBrains Mono', monospace; font-size: 12px; width: 36px; text-align: right;">100%</span>
+    </div>
+
     <!-- Server Boot Warning (Hidden by default to prevent flicker on fast connections) -->
     <div id="server-boot-warning" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--hud-bg, rgba(30, 30, 35, 0.9)); border: 1px solid var(--border, rgba(255,255,255,0.1)); padding: 25px 40px; border-radius: 16px; color: var(--text-primary, #fff); font-family: Inter, sans-serif; text-align: center; z-index: 1000; backdrop-filter: blur(16px); box-shadow: 0 20px 50px rgba(0,0,0,0.5); flex-direction: column; align-items: center; gap: 15px;">
       <div style="width: 32px; height: 32px; border: 3px solid var(--border, rgba(255,255,255,0.1)); border-top-color: var(--color-buy, #00e676); border-radius: 50%; animation: spin 1s linear infinite;"></div>
@@ -173,6 +182,25 @@ if (savedLayout) {
 }
 
 engine.onLayoutChange = saveLayout;
+
+// Handle Camera Controls
+const centerCameraBtn = document.getElementById("center-camera-btn")!;
+const zoomSlider = document.getElementById("zoom-slider") as HTMLInputElement;
+const zoomLabel = document.getElementById("zoom-label")!;
+
+centerCameraBtn.addEventListener("click", () => {
+  engine.centerCamera();
+});
+
+zoomSlider.addEventListener("input", (e) => {
+  const val = parseFloat((e.target as HTMLInputElement).value);
+  engine.setZoom(val);
+});
+
+engine.onZoomChange = (zoom) => {
+  zoomSlider.value = zoom.toString();
+  zoomLabel.innerText = `${Math.round(zoom * 100)}%`;
+};
 
 // Handle Add Widget
 addWidgetBtn.addEventListener("click", () => {
