@@ -196,7 +196,7 @@ export class Engine {
     const boundsW = maxX - minX;
     const boundsH = maxY - minY;
     const rect = this.canvas.getBoundingClientRect();
-    
+
     const padding = 40;
     const targetW = Math.max(1, rect.width - padding * 2);
     const targetH = Math.max(1, rect.height - padding * 2);
@@ -276,7 +276,7 @@ export class Engine {
 
     this.cameraX = screenX - worldX * this.cameraZoom;
     this.cameraY = screenY - worldY * this.cameraZoom;
-    
+
     this.triggerZoomEvent();
     this.syncScrollOverlay();
   }
@@ -591,7 +591,7 @@ export class Engine {
             dataCounter.innerText = `Data: ${kbps} KB/s${isHigh ? " ⚠️" : ""}`;
             dataCounter.style.color = isHigh
               ? UI_COLORS.TEXT_WARNING
-              : UI_COLORS.TEXT_NORMAL;
+              : "var(--text-secondary)";
           }
 
           // Trades/s

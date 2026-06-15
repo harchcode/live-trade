@@ -38,6 +38,7 @@ export const COLUMN_POSITIONS = {
 
 export const UI_COLORS = {
   TEXT_NORMAL: "#ffffff",
+  TEXT_SECONDARY: "#8b8b9e",
   TEXT_WARNING: "#ff1744",
   STATUS_CONNECTED: "#00e676",
   STATUS_RECONNECTING: "#ff1744",
