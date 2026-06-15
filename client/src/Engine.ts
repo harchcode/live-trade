@@ -8,8 +8,13 @@ export class Engine {
   private ctx: CanvasRenderingContext2D;
   private widgets: Widget[] = [];
   private dpr: number = 1;
-  private gridCache: HTMLCanvasElement | null = null;
+  private gridPattern: CanvasPattern | null = null;
   private lastThemeName: string = "";
+
+  // Camera State
+  private cameraX = 0;
+  private cameraY = 0;
+  private isPanning = false;
 
   // Interactivity State
   private activeWidget: Widget | null = null;
@@ -96,36 +101,32 @@ export class Engine {
     this.canvas.height = rect.height * this.dpr;
 
     this.ctx.scale(this.dpr, this.dpr);
-    this.updateGridCache(rect.width, rect.height);
+    this.updateGridPattern();
     this.syncScrollOverlay(); // Update positions on resize
   }
 
-  private updateGridCache(width: number, height: number) {
-    if (!this.gridCache) {
-      this.gridCache = document.createElement("canvas");
-    }
-
-    // Scale cache canvas to match DPR for crisp rendering
-    this.gridCache.width = width * this.dpr;
-    this.gridCache.height = height * this.dpr;
-    const ctx = this.gridCache.getContext("2d")!;
+  private updateGridPattern() {
+    const cache = document.createElement("canvas");
+    cache.width = 30 * this.dpr;
+    cache.height = 30 * this.dpr;
+    const ctx = cache.getContext("2d")!;
     ctx.scale(this.dpr, this.dpr);
 
     const t = getTheme();
     ctx.fillStyle = t.bg;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, 30, 30);
 
     ctx.fillStyle = t.grid;
-    for (let x = 0; x < width; x += 30) {
-      for (let y = 0; y < height; y += 30) {
-        ctx.beginPath();
-        ctx.arc(x, y, 1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.gridPattern = this.ctx.createPattern(cache, "repeat");
   }
 
   public addWidget(widget: Widget) {
+    widget.x -= this.cameraX;
+    widget.y -= this.cameraY;
     this.widgets.push(widget);
     this.activeWidget = widget;
     this.syncScrollOverlay();
@@ -158,8 +159,9 @@ export class Engine {
 
     const headerHeight = WIDGET_LAYOUT.HEADER_HEIGHT;
     const inset = WIDGET_LAYOUT.INSET;
-    this.scrollOverlay.style.left = `${this.activeWidget.x + inset}px`;
-    this.scrollOverlay.style.top = `${this.activeWidget.y + headerHeight}px`;
+    // Update the absolute position of the wrapper using camera offset
+    this.scrollOverlay.style.left = `${this.activeWidget.x + this.cameraX + 2}px`;
+    this.scrollOverlay.style.top = `${this.activeWidget.y + this.cameraY + WIDGET_LAYOUT.HEADER_HEIGHT}px`;
     this.scrollOverlay.style.width = `${this.activeWidget.width - inset * 2}px`;
     this.scrollOverlay.style.height = `${this.activeWidget.height - headerHeight - inset}px`; // Leave bottom space for handle
     this.scrollOverlay.style.display = "block";
@@ -181,8 +183,10 @@ export class Engine {
 
   private onPointerDown = (e: PointerEvent) => {
     const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const x = screenX - this.cameraX;
+    const y = screenY - this.cameraY;
 
     for (let i = this.widgets.length - 1; i >= 0; i--) {
       const widget = this.widgets[i];
@@ -242,15 +246,30 @@ export class Engine {
       }
     }
 
-    // Clicked background, clear active widget
+    // Clicked background, trigger panning
     this.activeWidget = null;
+    this.isPanning = true;
+    this.dragStartX = screenX;
+    this.dragStartY = screenY;
+    this.canvas.style.cursor = "grabbing";
     this.syncScrollOverlay();
   };
 
   private onPointerMove = (e: PointerEvent) => {
     const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const x = screenX - this.cameraX;
+    const y = screenY - this.cameraY;
+
+    if (this.isPanning) {
+      this.cameraX += (screenX - this.dragStartX);
+      this.cameraY += (screenY - this.dragStartY);
+      this.dragStartX = screenX;
+      this.dragStartY = screenY;
+      this.syncScrollOverlay();
+      return;
+    }
 
     if (this.activeWidget) {
       if (this.resizeEdge) {
@@ -330,11 +349,19 @@ export class Engine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    if (this.isPanning) {
+      this.isPanning = false;
+      this.canvas.style.cursor = "default";
+      return;
+    }
+
     if (this.activeWidget) {
       if (this.isDragging) {
         const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
+        const screenX = e.clientX - rect.left;
+        const screenY = e.clientY - rect.top;
+        const x = screenX - this.cameraX;
+        const y = screenY - this.cameraY;
         const dx = x - this.dragStartX;
         const dy = y - this.dragStartY;
         const distance = Math.sqrt(dx * dx + dy * dy);
@@ -422,20 +449,27 @@ export class Engine {
 
     const rect = this.canvas.getBoundingClientRect();
 
-    // Check for theme changes to regenerate cache
+    // Check for theme changes to regenerate pattern
     const currentThemeName = localStorage.getItem("theme") || "dark";
     if (this.lastThemeName !== currentThemeName) {
       this.lastThemeName = currentThemeName;
-      this.updateGridCache(rect.width, rect.height);
+      this.updateGridPattern();
     }
 
-    if (this.gridCache) {
-      this.ctx.drawImage(this.gridCache, 0, 0, rect.width, rect.height);
-    } else {
-      const t = getTheme();
-      this.ctx.fillStyle = t.bg;
-      this.ctx.fillRect(0, 0, rect.width, rect.height);
+    const t = getTheme();
+    this.ctx.fillStyle = t.bg;
+    this.ctx.fillRect(0, 0, rect.width, rect.height);
+
+    if (this.gridPattern) {
+      this.ctx.save();
+      this.ctx.translate(this.cameraX, this.cameraY);
+      this.ctx.fillStyle = this.gridPattern;
+      this.ctx.fillRect(-this.cameraX, -this.cameraY, rect.width, rect.height);
+      this.ctx.restore();
     }
+
+    this.ctx.save();
+    this.ctx.translate(this.cameraX, this.cameraY);
 
     for (const widget of this.widgets) {
       if (widget === this.activeWidget) {
@@ -446,15 +480,18 @@ export class Engine {
         }
       }
 
+      // Widget Culling (World Space vs Screen Bounds)
       if (
-        widget.x + widget.width > 0 &&
-        widget.x < rect.width &&
-        widget.y + widget.height > 0 &&
-        widget.y < rect.height
+        widget.x + widget.width > -this.cameraX &&
+        widget.x < -this.cameraX + rect.width &&
+        widget.y + widget.height > -this.cameraY &&
+        widget.y < -this.cameraY + rect.height
       ) {
         widget.draw(this.ctx, widget === this.activeWidget);
       }
     }
+
+    this.ctx.restore();
 
     requestAnimationFrame(this.loop);
   };
