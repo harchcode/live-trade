@@ -28,6 +28,10 @@ export class Engine {
   private isDragging = false;
   private isScrollingBody = false;
   private scrollStartY = 0;
+  private scrollSamples: { y: number; t: number }[] = [];
+  private scrollMomentumWidget: Widget | null = null;
+  private scrollVelocity = 0;
+  private lastMomentumTime = 0;
   private dragOffsetX = 0;
   private dragOffsetY = 0;
   private dragStartX = 0;
@@ -75,10 +79,22 @@ export class Engine {
     this.scrollOverlay.appendChild(this.scrollContent);
 
     this.scrollOverlay.addEventListener("scroll", () => {
-      if (this.isProgrammaticScroll) return;
+      if (
+        this.isProgrammaticScroll ||
+        this.isScrollingBody ||
+        this.scrollMomentumWidget
+      ) {
+        return;
+      }
       if (this.activeWidget) {
         this.activeWidget.scrollY = this.scrollOverlay.scrollTop;
       }
+    });
+    this.scrollOverlay.addEventListener("pointerdown", () => {
+      this.stopScrollMomentum();
+    });
+    this.scrollOverlay.addEventListener("wheel", () => {
+      this.stopScrollMomentum();
     });
 
     this.uiLayer.appendChild(this.scrollOverlay);
@@ -135,6 +151,7 @@ export class Engine {
   }
 
   public addWidget(widget: Widget) {
+    this.stopScrollMomentum();
     widget.x = (widget.x - this.cameraX) / this.cameraZoom;
     widget.y = (widget.y - this.cameraY) / this.cameraZoom;
     this.widgets.push(widget);
@@ -146,6 +163,9 @@ export class Engine {
   public removeWidget(widget: Widget) {
     const idx = this.widgets.indexOf(widget);
     if (idx > -1) {
+      if (this.scrollMomentumWidget === widget) {
+        this.stopScrollMomentum();
+      }
       this.widgets.splice(idx, 1);
       if (this.activeWidget === widget) {
         this.activeWidget = null;
@@ -166,6 +186,7 @@ export class Engine {
   }
 
   public setZoom(zoom: number) {
+    this.stopScrollMomentum();
     const rect = this.canvas.getBoundingClientRect();
     const screenX = rect.width / 2;
     const screenY = rect.height / 2;
@@ -174,6 +195,7 @@ export class Engine {
   }
 
   public centerCamera() {
+    this.stopScrollMomentum();
     if (this.widgets.length === 0) {
       this.cameraX = 0;
       this.cameraY = 0;
@@ -261,6 +283,11 @@ export class Engine {
     return Math.max(0, contentHeight - viewportHeight);
   }
 
+  private stopScrollMomentum() {
+    this.scrollMomentumWidget = null;
+    this.scrollVelocity = 0;
+  }
+
   // --- INTERACTION LOGIC ---
 
   private getPinchDistance(): number {
@@ -294,6 +321,7 @@ export class Engine {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault(); // Prevent page scroll
+    this.stopScrollMomentum();
     const rect = this.canvas.getBoundingClientRect();
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
@@ -336,6 +364,7 @@ export class Engine {
   };
 
   private onPointerDown = (e: PointerEvent) => {
+    this.stopScrollMomentum();
     this.activePointers.set(e.pointerId, e);
 
     if (this.activePointers.size >= 2) {
@@ -343,6 +372,7 @@ export class Engine {
       this.isPanning = false;
       this.isDragging = false;
       this.isScrollingBody = false;
+      this.scrollSamples = [];
       this.resizeEdge = null;
       this.activeWidget = null;
       this.scrollOverlay.style.display = "none";
@@ -410,7 +440,8 @@ export class Engine {
           this.isScrollingBody = true;
           this.dragStartY = y;
           this.scrollStartY = widget.scrollY;
-          this.scrollOverlay.style.display = "none";
+          this.scrollSamples = [{ y, t: performance.now() }];
+          this.syncScrollOverlay();
         } else {
           this.syncScrollOverlay();
         }
@@ -501,10 +532,23 @@ export class Engine {
         this.activeWidget.y = y - this.dragOffsetY;
       } else if (this.isScrollingBody) {
         const dy = this.dragStartY - y;
-        this.activeWidget.scrollY = Math.min(
+        const nextScroll = Math.min(
           Math.max(0, this.scrollStartY + dy),
           this.getMaxScrollY(this.activeWidget)
         );
+        this.activeWidget.scrollY = nextScroll;
+        this.isProgrammaticScroll = true;
+        this.scrollOverlay.scrollTop = nextScroll;
+        this.isProgrammaticScroll = false;
+
+        const now = performance.now();
+        this.scrollSamples.push({ y, t: now });
+        while (
+          this.scrollSamples.length > 0 &&
+          now - this.scrollSamples[0].t > 100
+        ) {
+          this.scrollSamples.shift();
+        }
         return;
       }
       if (this.resizeEdge || this.isDragging) return;
@@ -579,8 +623,41 @@ export class Engine {
         }
       }
 
+      if (this.isScrollingBody && e.type !== "pointercancel") {
+        const rect = this.canvas.getBoundingClientRect();
+        const screenY = e.clientY - rect.top;
+        const y = (screenY - this.cameraY) / this.cameraZoom;
+        const now = performance.now();
+
+        if (
+          this.scrollSamples.length > 0 &&
+          now - this.scrollSamples[this.scrollSamples.length - 1].t <= 80
+        ) {
+          this.scrollSamples = this.scrollSamples.filter(s => now - s.t <= 100);
+          this.scrollSamples.push({ y, t: now });
+
+          if (this.scrollSamples.length >= 2) {
+            const first = this.scrollSamples[0];
+            const last = this.scrollSamples[this.scrollSamples.length - 1];
+            const dt = last.t - first.t;
+            if (dt > 0) {
+              const rawVelocity = Math.min(
+                Math.max((first.y - last.y) / dt, -6),
+                6
+              );
+              if (Math.abs(rawVelocity) > 0.05) {
+                this.scrollMomentumWidget = this.activeWidget;
+                this.scrollVelocity = rawVelocity;
+                this.lastMomentumTime = now;
+              }
+            }
+          }
+        }
+      }
+
       this.isDragging = false;
       this.isScrollingBody = false;
+      this.scrollSamples = [];
       this.resizeEdge = null;
       this.syncScrollOverlay(); // Put DOM overlays back over canvas exactly matching new bounds
       this.onLayoutChange?.();
@@ -597,6 +674,39 @@ export class Engine {
   private loop = () => {
     const now = performance.now();
     this.frameCount++;
+
+    if (this.scrollMomentumWidget) {
+      const dt = Math.min(now - this.lastMomentumTime, 50);
+      this.lastMomentumTime = now;
+
+      if (dt > 0) {
+        const tau = 325;
+        const decay = Math.exp(-dt / tau);
+        const delta = this.scrollVelocity * tau * (1 - decay);
+        const maxScroll = this.getMaxScrollY(this.scrollMomentumWidget);
+        const nextScroll = Math.min(
+          Math.max(0, this.scrollMomentumWidget.scrollY + delta),
+          maxScroll
+        );
+
+        const hitEdge =
+          (nextScroll === 0 && this.scrollVelocity < 0) ||
+          (nextScroll === maxScroll && this.scrollVelocity > 0);
+
+        this.scrollMomentumWidget.scrollY = nextScroll;
+        this.scrollVelocity *= decay;
+
+        if (this.scrollMomentumWidget === this.activeWidget) {
+          this.isProgrammaticScroll = true;
+          this.scrollOverlay.scrollTop = nextScroll;
+          this.isProgrammaticScroll = false;
+        }
+
+        if (hitEdge || Math.abs(this.scrollVelocity) < 0.02) {
+          this.stopScrollMomentum();
+        }
+      }
+    }
 
     if (now - this.lastFpsTime >= APP_CONFIG.FPS_THROTTLE_MS) {
       const elapsedMs = now - this.lastFpsTime;
