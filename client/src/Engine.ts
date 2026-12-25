@@ -51,6 +51,7 @@ export class Engine {
   private scrollOverlay: HTMLDivElement;
   private scrollContent: HTMLDivElement;
   private isProgrammaticScroll = false;
+  private lastProgrammaticScrollTop: number | null = null;
 
   // Callbacks
   public onSymbolClick?: (widget: Widget, x: number, y: number) => void;
@@ -86,6 +87,14 @@ export class Engine {
       ) {
         return;
       }
+      if (
+        this.lastProgrammaticScrollTop !== null &&
+        this.scrollOverlay.scrollTop === this.lastProgrammaticScrollTop
+      ) {
+        this.lastProgrammaticScrollTop = null;
+        return;
+      }
+      this.lastProgrammaticScrollTop = null;
       if (this.activeWidget) {
         this.activeWidget.scrollY = this.scrollOverlay.scrollTop;
       }
@@ -93,9 +102,25 @@ export class Engine {
     this.scrollOverlay.addEventListener("pointerdown", () => {
       this.stopScrollMomentum();
     });
-    this.scrollOverlay.addEventListener("wheel", () => {
-      this.stopScrollMomentum();
-    });
+    this.scrollOverlay.addEventListener(
+      "wheel",
+      e => {
+        e.preventDefault();
+        this.stopScrollMomentum();
+        if (e.ctrlKey || !this.activeWidget) {
+          this.zoomByWheel(e);
+          return;
+        }
+        const deltaY = this.getNormalizedWheelDeltaY(e, this.activeWidget);
+        const nextScroll = Math.min(
+          Math.max(0, this.activeWidget.scrollY + deltaY),
+          this.getMaxScrollY(this.activeWidget)
+        );
+        this.activeWidget.scrollY = nextScroll;
+        this.setOverlayScrollTop(nextScroll);
+      },
+      { passive: false }
+    );
 
     this.uiLayer.appendChild(this.scrollOverlay);
 
@@ -268,9 +293,7 @@ export class Engine {
       this.scrollContent.style.height = newHeightStr;
     }
 
-    this.isProgrammaticScroll = true;
-    this.scrollOverlay.scrollTop = this.activeWidget.scrollY;
-    this.isProgrammaticScroll = false;
+    this.setOverlayScrollTop(this.activeWidget.scrollY);
   }
 
   private getMaxScrollY(widget: Widget): number {
@@ -286,6 +309,32 @@ export class Engine {
   private stopScrollMomentum() {
     this.scrollMomentumWidget = null;
     this.scrollVelocity = 0;
+  }
+
+  private setOverlayScrollTop(scrollY: number) {
+    this.isProgrammaticScroll = true;
+    this.scrollOverlay.scrollTop = scrollY;
+    this.lastProgrammaticScrollTop = this.scrollOverlay.scrollTop;
+    this.isProgrammaticScroll = false;
+  }
+
+  private getNormalizedWheelDeltaY(e: WheelEvent, widget: Widget): number {
+    if (e.deltaMode === 1) return e.deltaY * WIDGET_LAYOUT.ROW_HEIGHT;
+    if (e.deltaMode === 2) return e.deltaY * widget.height;
+    return e.deltaY;
+  }
+
+  private zoomByWheel(e: WheelEvent) {
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+
+    const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
+    const delta = -e.deltaY * zoomSensitivity;
+    let newZoom = this.cameraZoom * (1 + delta);
+    newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+
+    this.zoomAt(screenX, screenY, newZoom);
   }
 
   // --- INTERACTION LOGIC ---
@@ -337,12 +386,7 @@ export class Engine {
               this.bringToFront(i);
               this.activeWidget = widget;
             }
-            const deltaY =
-              e.deltaMode === 1
-                ? e.deltaY * WIDGET_LAYOUT.ROW_HEIGHT
-                : e.deltaMode === 2
-                  ? e.deltaY * widget.height
-                  : e.deltaY;
+            const deltaY = this.getNormalizedWheelDeltaY(e, widget);
             widget.scrollY = Math.min(
               Math.max(0, widget.scrollY + deltaY),
               this.getMaxScrollY(widget)
@@ -355,12 +399,7 @@ export class Engine {
       }
     }
 
-    const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
-    const delta = -e.deltaY * zoomSensitivity;
-    let newZoom = this.cameraZoom * (1 + delta);
-    newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
-
-    this.zoomAt(screenX, screenY, newZoom);
+    this.zoomByWheel(e);
   };
 
   private onPointerDown = (e: PointerEvent) => {
@@ -537,9 +576,7 @@ export class Engine {
           this.getMaxScrollY(this.activeWidget)
         );
         this.activeWidget.scrollY = nextScroll;
-        this.isProgrammaticScroll = true;
-        this.scrollOverlay.scrollTop = nextScroll;
-        this.isProgrammaticScroll = false;
+        this.setOverlayScrollTop(nextScroll);
 
         const now = performance.now();
         this.scrollSamples.push({ y, t: now });
@@ -697,9 +734,7 @@ export class Engine {
         this.scrollVelocity *= decay;
 
         if (this.scrollMomentumWidget === this.activeWidget) {
-          this.isProgrammaticScroll = true;
-          this.scrollOverlay.scrollTop = nextScroll;
-          this.isProgrammaticScroll = false;
+          this.setOverlayScrollTop(nextScroll);
         }
 
         if (hitEdge || Math.abs(this.scrollVelocity) < 0.02) {
