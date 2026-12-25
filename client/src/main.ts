@@ -55,7 +55,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     </div>
 
     <!-- Server Boot Warning (Hidden by default to prevent flicker on fast connections) -->
-    <div id="server-boot-warning" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--hud-bg, rgba(30, 30, 35, 0.9)); border: 1px solid var(--border, rgba(255,255,255,0.1)); padding: 25px 40px; border-radius: 16px; color: var(--text-primary, #fff); font-family: Inter, sans-serif; text-align: center; z-index: 1000; backdrop-filter: blur(16px); box-shadow: 0 20px 50px rgba(0,0,0,0.5); flex-direction: column; align-items: center; gap: 15px;">
+    <div id="server-boot-warning" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--hud-bg, rgba(30, 30, 35, 0.9)); border: 1px solid var(--border, rgba(255,255,255,0.1)); border-radius: 16px; color: var(--text-primary, #fff); font-family: Inter, sans-serif; text-align: center; z-index: 1000; backdrop-filter: blur(16px); box-shadow: 0 20px 50px rgba(0,0,0,0.5); flex-direction: column; align-items: center; gap: 15px;">
       <div style="width: 32px; height: 32px; border: 3px solid var(--border, rgba(255,255,255,0.1)); border-top-color: var(--color-buy, #00e676); border-radius: 50%; animation: spin 1s linear infinite;"></div>
       <div style="font-weight: 600; font-size: 18px;">☕ Waking up the server...</div>
       <div style="color: var(--text-secondary, #8b8b9e); font-size: 14px; line-height: 1.5;">I am cheap, I use a free server, so it needs ~60 seconds to boot up! 😅<br/>Please be patient!</div>
@@ -141,6 +141,7 @@ for (let i = 0; i < 50; i++) {
 symbolDropdown.insertAdjacentHTML("beforeend", dropdownHtml);
 
 let activeTargetWidget: Widget | null = null;
+let pointerDownInsideDropdown = false;
 
 function saveLayout() {
   const layout = engine
@@ -266,9 +267,10 @@ fillWidgetsBtn.addEventListener("click", () => {
   saveLayout();
 });
 
-// Hide dropdowns when clicking anywhere outside them
-window.addEventListener("mousedown", e => {
-  if (!(e.target as HTMLElement).closest(".dropdown")) {
+// Hide dropdowns when clicking or tapping anywhere outside them
+window.addEventListener("pointerdown", e => {
+  if (!(e.target instanceof Element) || !e.target.closest(".dropdown")) {
+    pointerDownInsideDropdown = false;
     symbolDropdown.style.display = "none";
   }
 });
@@ -276,9 +278,24 @@ window.addEventListener("mousedown", e => {
 // Engine Callbacks to show Dropdowns
 engine.onSymbolClick = (widget, x, y) => {
   activeTargetWidget = widget;
-  symbolDropdown.style.left = `${x}px`;
-  symbolDropdown.style.top = `${y + 20}px`;
+  pointerDownInsideDropdown = false;
   symbolDropdown.style.display = "block";
+
+  const padding = 8;
+  const dropdownW = symbolDropdown.offsetWidth;
+  const dropdownH = symbolDropdown.offsetHeight;
+  const maxLeft = Math.max(padding, window.innerWidth - dropdownW - padding);
+  const maxTop = Math.max(padding, window.innerHeight - dropdownH - padding);
+
+  const left = Math.min(Math.max(x, padding), maxLeft);
+  const preferredTop =
+    y + 20 + dropdownH + padding <= window.innerHeight
+      ? y + 20
+      : y - dropdownH - 12;
+  const top = Math.min(Math.max(preferredTop, padding), maxTop);
+
+  symbolDropdown.style.left = `${left}px`;
+  symbolDropdown.style.top = `${top}px`;
 };
 
 engine.onCloseClick = widget => {
@@ -291,10 +308,18 @@ engine.onCloseClick = widget => {
   widgetCounter.innerText = `${engine.getWidgets().length} / 50 Widgets`;
 };
 
+symbolDropdown.addEventListener("pointerdown", () => {
+  pointerDownInsideDropdown = true;
+});
+
 // Handle Dropdown selections
-symbolDropdown.addEventListener("mousedown", e => {
-  const target = e.target as HTMLElement;
-  if (target.classList.contains("dropdown-item") && activeTargetWidget) {
+symbolDropdown.addEventListener("click", e => {
+  if (e.detail > 0 && !pointerDownInsideDropdown) return;
+  pointerDownInsideDropdown = false;
+
+  const target =
+    e.target instanceof Element ? e.target.closest(".dropdown-item") : null;
+  if (target && activeTargetWidget) {
     const newId = parseInt(target.getAttribute("data-id")!, 10);
 
     if (activeTargetWidget.symbolId !== newId) {

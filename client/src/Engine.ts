@@ -26,6 +26,12 @@ export class Engine {
   private resizeEdge: string | null = null;
   private dragStartBounds = { x: 0, y: 0, w: 0, h: 0 };
   private isDragging = false;
+  private isScrollingBody = false;
+  private scrollStartY = 0;
+  private scrollSamples: { y: number; t: number }[] = [];
+  private scrollMomentumWidget: Widget | null = null;
+  private scrollVelocity = 0;
+  private lastMomentumTime = 0;
   private dragOffsetX = 0;
   private dragOffsetY = 0;
   private dragStartX = 0;
@@ -45,6 +51,7 @@ export class Engine {
   private scrollOverlay: HTMLDivElement;
   private scrollContent: HTMLDivElement;
   private isProgrammaticScroll = false;
+  private lastProgrammaticScrollTop: number | null = null;
 
   // Callbacks
   public onSymbolClick?: (widget: Widget, x: number, y: number) => void;
@@ -73,11 +80,47 @@ export class Engine {
     this.scrollOverlay.appendChild(this.scrollContent);
 
     this.scrollOverlay.addEventListener("scroll", () => {
-      if (this.isProgrammaticScroll) return;
+      if (
+        this.isProgrammaticScroll ||
+        this.isScrollingBody ||
+        this.scrollMomentumWidget
+      ) {
+        return;
+      }
+      if (
+        this.lastProgrammaticScrollTop !== null &&
+        this.scrollOverlay.scrollTop === this.lastProgrammaticScrollTop
+      ) {
+        this.lastProgrammaticScrollTop = null;
+        return;
+      }
+      this.lastProgrammaticScrollTop = null;
       if (this.activeWidget) {
         this.activeWidget.scrollY = this.scrollOverlay.scrollTop;
       }
     });
+    this.scrollOverlay.addEventListener("pointerdown", () => {
+      this.stopScrollMomentum();
+    });
+    this.scrollOverlay.addEventListener(
+      "wheel",
+      e => {
+        e.preventDefault();
+        this.stopScrollMomentum();
+        if (e.ctrlKey || !this.activeWidget) {
+          this.zoomByWheel(e);
+          return;
+        }
+        const deltaY = this.getNormalizedWheelDeltaY(e, this.activeWidget);
+        const nextScroll = Math.min(
+          Math.max(0, this.activeWidget.scrollY + deltaY),
+          this.getMaxScrollY(this.activeWidget)
+        );
+        this.activeWidget.scrollY = nextScroll;
+        this.setOverlayScrollTop(nextScroll);
+      },
+      { passive: false }
+    );
 
     this.uiLayer.appendChild(this.scrollOverlay);
 
@@ -133,6 +176,7 @@ export class Engine {
   }
 
   public addWidget(widget: Widget) {
+    this.stopScrollMomentum();
     widget.x = (widget.x - this.cameraX) / this.cameraZoom;
     widget.y = (widget.y - this.cameraY) / this.cameraZoom;
     this.widgets.push(widget);
@@ -144,6 +188,9 @@ export class Engine {
   public removeWidget(widget: Widget) {
     const idx = this.widgets.indexOf(widget);
     if (idx > -1) {
+      if (this.scrollMomentumWidget === widget) {
+        this.stopScrollMomentum();
+      }
       this.widgets.splice(idx, 1);
       if (this.activeWidget === widget) {
         this.activeWidget = null;
@@ -164,6 +211,7 @@ export class Engine {
   }
 
   public setZoom(zoom: number) {
+    this.stopScrollMomentum();
     const rect = this.canvas.getBoundingClientRect();
     const screenX = rect.width / 2;
     const screenY = rect.height / 2;
@@ -172,6 +220,7 @@ export class Engine {
   }
 
   public centerCamera() {
+    this.stopScrollMomentum();
     if (this.widgets.length === 0) {
       this.cameraX = 0;
       this.cameraY = 0;
@@ -238,16 +287,54 @@ export class Engine {
     this.scrollOverlay.style.display = "block";
 
     const tradesHeight =
-      WIDGET_LAYOUT.MAX_SCROLL_ROWS * WIDGET_LAYOUT.ROW_HEIGHT +
-      WIDGET_LAYOUT.HEADER_HEIGHT;
+      WIDGET_LAYOUT.MAX_SCROLL_ROWS * WIDGET_LAYOUT.ROW_HEIGHT + 20;
     const newHeightStr = `${Math.max(this.scrollOverlay.clientHeight, tradesHeight)}px`;
     if (this.scrollContent.style.height !== newHeightStr) {
       this.scrollContent.style.height = newHeightStr;
     }
 
+    this.setOverlayScrollTop(this.activeWidget.scrollY);
+  }
+
+  private getMaxScrollY(widget: Widget): number {
+    const viewportHeight = Math.max(
+      0,
+      widget.height - WIDGET_LAYOUT.HEADER_HEIGHT - WIDGET_LAYOUT.INSET
+    );
+    const contentHeight =
+      WIDGET_LAYOUT.MAX_SCROLL_ROWS * WIDGET_LAYOUT.ROW_HEIGHT + 20;
+    return Math.max(0, contentHeight - viewportHeight);
+  }
+
+  private stopScrollMomentum() {
+    this.scrollMomentumWidget = null;
+    this.scrollVelocity = 0;
+  }
+
+  private setOverlayScrollTop(scrollY: number) {
     this.isProgrammaticScroll = true;
-    this.scrollOverlay.scrollTop = this.activeWidget.scrollY;
+    this.scrollOverlay.scrollTop = scrollY;
+    this.lastProgrammaticScrollTop = this.scrollOverlay.scrollTop;
     this.isProgrammaticScroll = false;
+  }
+
+  private getNormalizedWheelDeltaY(e: WheelEvent, widget: Widget): number {
+    if (e.deltaMode === 1) return e.deltaY * WIDGET_LAYOUT.ROW_HEIGHT;
+    if (e.deltaMode === 2) return e.deltaY * widget.height;
+    return e.deltaY;
+  }
+
+  private zoomByWheel(e: WheelEvent) {
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+
+    const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
+    const delta = -e.deltaY * zoomSensitivity;
+    let newZoom = this.cameraZoom * (1 + delta);
+    newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+
+    this.zoomAt(screenX, screenY, newZoom);
   }
 
   // --- INTERACTION LOGIC ---
@@ -283,24 +370,49 @@ export class Engine {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault(); // Prevent page scroll
+    this.stopScrollMomentum();
     const rect = this.canvas.getBoundingClientRect();
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
+    const x = (screenX - this.cameraX) / this.cameraZoom;
+    const y = (screenY - this.cameraY) / this.cameraZoom;
 
-    const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
-    const delta = -e.deltaY * zoomSensitivity;
-    let newZoom = this.cameraZoom * (1 + delta);
-    newZoom = Math.min(Math.max(0.2, newZoom), 3.0);
+    if (!e.ctrlKey) {
+      for (let i = this.widgets.length - 1; i >= 0; i--) {
+        const widget = this.widgets[i];
+        if (widget.isHit(x, y)) {
+          if (!widget.isHitHeader(x, y)) {
+            if (this.activeWidget !== widget) {
+              this.bringToFront(i);
+              this.activeWidget = widget;
+            }
+            const deltaY = this.getNormalizedWheelDeltaY(e, widget);
+            widget.scrollY = Math.min(
+              Math.max(0, widget.scrollY + deltaY),
+              this.getMaxScrollY(widget)
+            );
+            this.syncScrollOverlay();
+            return;
+          }
+          break;
+        }
+      }
+    }
 
-    this.zoomAt(screenX, screenY, newZoom);
+    this.zoomByWheel(e);
   };
 
   private onPointerDown = (e: PointerEvent) => {
+    this.stopScrollMomentum();
     this.activePointers.set(e.pointerId, e);
 
     if (this.activePointers.size >= 2) {
       this.lastPinchDistance = this.getPinchDistance();
       this.isPanning = false;
+      this.isDragging = false;
+      this.isScrollingBody = false;
+      this.scrollSamples = [];
+      this.resizeEdge = null;
       this.activeWidget = null;
       this.scrollOverlay.style.display = "none";
       return;
@@ -318,11 +430,8 @@ export class Engine {
 
       if (widget.isHit(x, y) || edge) {
         if (this.activeWidget !== widget) {
-          // Focus inactive widget and immediately return
           this.bringToFront(i);
           this.activeWidget = widget;
-          this.syncScrollOverlay();
-          return;
         }
 
         // Active widget interactions
@@ -365,7 +474,16 @@ export class Engine {
           return;
         }
 
-        // Hit the active widget body (e.g. bottom gap), do nothing
+        // Hit widget body: immediately support touch drag-scrolling on the first swipe
+        if (e.pointerType === "touch") {
+          this.isScrollingBody = true;
+          this.dragStartY = y;
+          this.scrollStartY = widget.scrollY;
+          this.scrollSamples = [{ y, t: performance.now() }];
+          this.syncScrollOverlay();
+        } else {
+          this.syncScrollOverlay();
+        }
         return;
       }
     }
@@ -451,6 +569,24 @@ export class Engine {
       } else if (this.isDragging) {
         this.activeWidget.x = x - this.dragOffsetX;
         this.activeWidget.y = y - this.dragOffsetY;
+      } else if (this.isScrollingBody) {
+        const dy = this.dragStartY - y;
+        const nextScroll = Math.min(
+          Math.max(0, this.scrollStartY + dy),
+          this.getMaxScrollY(this.activeWidget)
+        );
+        this.activeWidget.scrollY = nextScroll;
+        this.setOverlayScrollTop(nextScroll);
+
+        const now = performance.now();
+        this.scrollSamples.push({ y, t: now });
+        while (
+          this.scrollSamples.length > 0 &&
+          now - this.scrollSamples[0].t > 100
+        ) {
+          this.scrollSamples.shift();
+        }
+        return;
       }
       if (this.resizeEdge || this.isDragging) return;
     }
@@ -461,31 +597,28 @@ export class Engine {
       const edge = widget.getHitEdge(x, y);
 
       if (widget.isHit(x, y) || edge) {
-        if (widget === this.activeWidget) {
-          if (edge) {
-            const edgeCursorMap: Record<string, string> = {
-              n: "ns-resize",
-              s: "ns-resize",
-              e: "ew-resize",
-              w: "ew-resize",
-              nw: "nwse-resize",
-              se: "nwse-resize",
-              ne: "nesw-resize",
-              sw: "nesw-resize"
-            };
-            cursor = edgeCursorMap[edge];
-          } else if (
-            widget.isHitHeaderClose(x, y) ||
-            widget.isHitHeaderSymbol(x, y)
-          ) {
-            cursor = "pointer";
-          } else if (widget.isHitHeader(x, y)) {
-            cursor = "grab";
-          } else {
-            cursor = "default";
-          }
+        if (edge) {
+          const edgeCursorMap: Record<string, string> = {
+            n: "ns-resize",
+            s: "ns-resize",
+            e: "ew-resize",
+            w: "ew-resize",
+            nw: "nwse-resize",
+            se: "nwse-resize",
+            ne: "nesw-resize",
+            sw: "nesw-resize"
+          };
+          cursor = edgeCursorMap[edge];
+        } else if (
+          widget.isHitHeaderClose(x, y) ||
+          widget.isHitHeaderSymbol(x, y)
+        ) {
+          cursor = "pointer";
+        } else if (widget.isHitHeader(x, y)) {
+          cursor = "grab";
+        } else {
+          cursor = "default";
         }
-        // If it's an inactive widget, keep cursor="default" (don't show pointer/grab)
         break; // Top-most widget found, stop checking below
       }
     }
@@ -505,7 +638,7 @@ export class Engine {
     }
 
     if (this.activeWidget) {
-      if (this.isDragging) {
+      if (this.isDragging && e.type !== "pointercancel") {
         const rect = this.canvas.getBoundingClientRect();
         const screenX = e.clientX - rect.left;
         const screenY = e.clientY - rect.top;
@@ -514,9 +647,11 @@ export class Engine {
         const dx = x - this.dragStartX;
         const dy = y - this.dragStartY;
         const distance = Math.sqrt(dx * dx + dy * dy);
+        const screenDistance = distance * this.cameraZoom;
+        const clickThreshold = e.pointerType === "touch" ? 10 : 5;
 
         // Treat short drags as clicks
-        if (distance < 5) {
+        if (screenDistance < clickThreshold) {
           if (this.activeWidget.isHitHeaderClose(x, y)) {
             this.onCloseClick?.(this.activeWidget);
           } else if (this.activeWidget.isHitHeaderSymbol(x, y)) {
@@ -525,7 +660,41 @@ export class Engine {
         }
       }
 
+      if (this.isScrollingBody && e.type !== "pointercancel") {
+        const rect = this.canvas.getBoundingClientRect();
+        const screenY = e.clientY - rect.top;
+        const y = (screenY - this.cameraY) / this.cameraZoom;
+        const now = performance.now();
+
+        if (
+          this.scrollSamples.length > 0 &&
+          now - this.scrollSamples[this.scrollSamples.length - 1].t <= 80
+        ) {
+          this.scrollSamples = this.scrollSamples.filter(s => now - s.t <= 100);
+          this.scrollSamples.push({ y, t: now });
+
+          if (this.scrollSamples.length >= 2) {
+            const first = this.scrollSamples[0];
+            const last = this.scrollSamples[this.scrollSamples.length - 1];
+            const dt = last.t - first.t;
+            if (dt > 0) {
+              const rawVelocity = Math.min(
+                Math.max((first.y - last.y) / dt, -6),
+                6
+              );
+              if (Math.abs(rawVelocity) > 0.05) {
+                this.scrollMomentumWidget = this.activeWidget;
+                this.scrollVelocity = rawVelocity;
+                this.lastMomentumTime = now;
+              }
+            }
+          }
+        }
+      }
+
       this.isDragging = false;
+      this.isScrollingBody = false;
+      this.scrollSamples = [];
       this.resizeEdge = null;
       this.syncScrollOverlay(); // Put DOM overlays back over canvas exactly matching new bounds
       this.onLayoutChange?.();
@@ -542,6 +711,37 @@ export class Engine {
   private loop = () => {
     const now = performance.now();
     this.frameCount++;
+
+    if (this.scrollMomentumWidget) {
+      const dt = Math.min(now - this.lastMomentumTime, 50);
+      this.lastMomentumTime = now;
+
+      if (dt > 0) {
+        const tau = 325;
+        const decay = Math.exp(-dt / tau);
+        const delta = this.scrollVelocity * tau * (1 - decay);
+        const maxScroll = this.getMaxScrollY(this.scrollMomentumWidget);
+        const nextScroll = Math.min(
+          Math.max(0, this.scrollMomentumWidget.scrollY + delta),
+          maxScroll
+        );
+
+        const hitEdge =
+          (nextScroll === 0 && this.scrollVelocity < 0) ||
+          (nextScroll === maxScroll && this.scrollVelocity > 0);
+
+        this.scrollMomentumWidget.scrollY = nextScroll;
+        this.scrollVelocity *= decay;
+
+        if (this.scrollMomentumWidget === this.activeWidget) {
+          this.setOverlayScrollTop(nextScroll);
+        }
+
+        if (hitEdge || Math.abs(this.scrollVelocity) < 0.02) {
+          this.stopScrollMomentum();
+        }
+      }
+    }
 
     if (now - this.lastFpsTime >= APP_CONFIG.FPS_THROTTLE_MS) {
       const elapsedMs = now - this.lastFpsTime;
