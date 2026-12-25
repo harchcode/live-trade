@@ -89,6 +89,13 @@ body {
   z-index: 10;
 }
 
+#server-boot-warning {
+  width: 90%;
+  max-width: 440px;
+  padding: 25px 40px;
+  box-sizing: border-box;
+}
+
 /* Mobile responsive adjustments */
 @media (max-width: 768px) {
   .hud-left {
@@ -124,5 +131,9 @@ body {
   .footer a {
     padding: 4px 8px !important;
     font-size: 11px !important;
+  }
+
+  #server-boot-warning {
+    padding: 20px 24px;
   }
 }
