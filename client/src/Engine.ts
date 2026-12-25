@@ -26,6 +26,8 @@ export class Engine {
   private resizeEdge: string | null = null;
   private dragStartBounds = { x: 0, y: 0, w: 0, h: 0 };
   private isDragging = false;
+  private isScrollingBody = false;
+  private scrollStartY = 0;
   private dragOffsetX = 0;
   private dragOffsetY = 0;
   private dragStartX = 0;
@@ -238,8 +240,7 @@ export class Engine {
     this.scrollOverlay.style.display = "block";
 
     const tradesHeight =
-      WIDGET_LAYOUT.MAX_SCROLL_ROWS * WIDGET_LAYOUT.ROW_HEIGHT +
-      WIDGET_LAYOUT.HEADER_HEIGHT;
+      WIDGET_LAYOUT.MAX_SCROLL_ROWS * WIDGET_LAYOUT.ROW_HEIGHT + 20;
     const newHeightStr = `${Math.max(this.scrollOverlay.clientHeight, tradesHeight)}px`;
     if (this.scrollContent.style.height !== newHeightStr) {
       this.scrollContent.style.height = newHeightStr;
@@ -248,6 +249,16 @@ export class Engine {
     this.isProgrammaticScroll = true;
     this.scrollOverlay.scrollTop = this.activeWidget.scrollY;
     this.isProgrammaticScroll = false;
+  }
+
+  private getMaxScrollY(widget: Widget): number {
+    const viewportHeight = Math.max(
+      0,
+      widget.height - WIDGET_LAYOUT.HEADER_HEIGHT - WIDGET_LAYOUT.INSET
+    );
+    const contentHeight =
+      WIDGET_LAYOUT.MAX_SCROLL_ROWS * WIDGET_LAYOUT.ROW_HEIGHT + 20;
+    return Math.max(0, contentHeight - viewportHeight);
   }
 
   // --- INTERACTION LOGIC ---
@@ -286,6 +297,35 @@ export class Engine {
     const rect = this.canvas.getBoundingClientRect();
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
+    const x = (screenX - this.cameraX) / this.cameraZoom;
+    const y = (screenY - this.cameraY) / this.cameraZoom;
+
+    if (!e.ctrlKey) {
+      for (let i = this.widgets.length - 1; i >= 0; i--) {
+        const widget = this.widgets[i];
+        if (widget.isHit(x, y)) {
+          if (!widget.isHitHeader(x, y)) {
+            if (this.activeWidget !== widget) {
+              this.bringToFront(i);
+              this.activeWidget = widget;
+            }
+            const deltaY =
+              e.deltaMode === 1
+                ? e.deltaY * WIDGET_LAYOUT.ROW_HEIGHT
+                : e.deltaMode === 2
+                  ? e.deltaY * widget.height
+                  : e.deltaY;
+            widget.scrollY = Math.min(
+              Math.max(0, widget.scrollY + deltaY),
+              this.getMaxScrollY(widget)
+            );
+            this.syncScrollOverlay();
+            return;
+          }
+          break;
+        }
+      }
+    }
 
     const zoomSensitivity = APP_CONFIG.WHEEL_ZOOM_SENSITIVITY;
     const delta = -e.deltaY * zoomSensitivity;
@@ -301,6 +341,9 @@ export class Engine {
     if (this.activePointers.size >= 2) {
       this.lastPinchDistance = this.getPinchDistance();
       this.isPanning = false;
+      this.isDragging = false;
+      this.isScrollingBody = false;
+      this.resizeEdge = null;
       this.activeWidget = null;
       this.scrollOverlay.style.display = "none";
       return;
@@ -318,11 +361,8 @@ export class Engine {
 
       if (widget.isHit(x, y) || edge) {
         if (this.activeWidget !== widget) {
-          // Focus inactive widget and immediately return
           this.bringToFront(i);
           this.activeWidget = widget;
-          this.syncScrollOverlay();
-          return;
         }
 
         // Active widget interactions
@@ -365,7 +405,15 @@ export class Engine {
           return;
         }
 
-        // Hit the active widget body (e.g. bottom gap), do nothing
+        // Hit widget body: immediately support touch drag-scrolling on the first swipe
+        if (e.pointerType === "touch") {
+          this.isScrollingBody = true;
+          this.dragStartY = y;
+          this.scrollStartY = widget.scrollY;
+          this.scrollOverlay.style.display = "none";
+        } else {
+          this.syncScrollOverlay();
+        }
         return;
       }
     }
@@ -451,6 +499,13 @@ export class Engine {
       } else if (this.isDragging) {
         this.activeWidget.x = x - this.dragOffsetX;
         this.activeWidget.y = y - this.dragOffsetY;
+      } else if (this.isScrollingBody) {
+        const dy = this.dragStartY - y;
+        this.activeWidget.scrollY = Math.min(
+          Math.max(0, this.scrollStartY + dy),
+          this.getMaxScrollY(this.activeWidget)
+        );
+        return;
       }
       if (this.resizeEdge || this.isDragging) return;
     }
@@ -461,31 +516,28 @@ export class Engine {
       const edge = widget.getHitEdge(x, y);
 
       if (widget.isHit(x, y) || edge) {
-        if (widget === this.activeWidget) {
-          if (edge) {
-            const edgeCursorMap: Record<string, string> = {
-              n: "ns-resize",
-              s: "ns-resize",
-              e: "ew-resize",
-              w: "ew-resize",
-              nw: "nwse-resize",
-              se: "nwse-resize",
-              ne: "nesw-resize",
-              sw: "nesw-resize"
-            };
-            cursor = edgeCursorMap[edge];
-          } else if (
-            widget.isHitHeaderClose(x, y) ||
-            widget.isHitHeaderSymbol(x, y)
-          ) {
-            cursor = "pointer";
-          } else if (widget.isHitHeader(x, y)) {
-            cursor = "grab";
-          } else {
-            cursor = "default";
-          }
+        if (edge) {
+          const edgeCursorMap: Record<string, string> = {
+            n: "ns-resize",
+            s: "ns-resize",
+            e: "ew-resize",
+            w: "ew-resize",
+            nw: "nwse-resize",
+            se: "nwse-resize",
+            ne: "nesw-resize",
+            sw: "nesw-resize"
+          };
+          cursor = edgeCursorMap[edge];
+        } else if (
+          widget.isHitHeaderClose(x, y) ||
+          widget.isHitHeaderSymbol(x, y)
+        ) {
+          cursor = "pointer";
+        } else if (widget.isHitHeader(x, y)) {
+          cursor = "grab";
+        } else {
+          cursor = "default";
         }
-        // If it's an inactive widget, keep cursor="default" (don't show pointer/grab)
         break; // Top-most widget found, stop checking below
       }
     }
@@ -528,6 +580,7 @@ export class Engine {
       }
 
       this.isDragging = false;
+      this.isScrollingBody = false;
       this.resizeEdge = null;
       this.syncScrollOverlay(); // Put DOM overlays back over canvas exactly matching new bounds
       this.onLayoutChange?.();

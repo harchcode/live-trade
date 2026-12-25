@@ -174,14 +174,12 @@ export class Widget {
     ctx.fillText(title, this.x + COLUMN_POSITIONS.TIME_X, this.y + headerHeight / 2);
     ctx.textBaseline = "alphabetic"; // Reset to default for the rest of canvas
 
-    // Draw close button 'x' at right side only if active
-    if (isActive) {
-      ctx.fillStyle = t.textSecondary;
-      ctx.font = "14px Inter, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("✕", this.x + this.width - 22, this.y + headerHeight / 2);
-      ctx.textAlign = "left";
-    }
+    // Draw close button 'x' at right side
+    ctx.fillStyle = t.textSecondary;
+    ctx.font = "14px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("✕", this.x + this.width - 22, this.y + headerHeight / 2);
+    ctx.textAlign = "left";
 
     // Draw Trades (Clipped)
     ctx.save();
