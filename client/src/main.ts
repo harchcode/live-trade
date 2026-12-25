@@ -141,6 +141,7 @@ for (let i = 0; i < 50; i++) {
 symbolDropdown.insertAdjacentHTML("beforeend", dropdownHtml);
 
 let activeTargetWidget: Widget | null = null;
+let pointerDownInsideDropdown = false;
 
 function saveLayout() {
   const layout = engine
@@ -266,9 +267,10 @@ fillWidgetsBtn.addEventListener("click", () => {
   saveLayout();
 });
 
-// Hide dropdowns when clicking anywhere outside them
-window.addEventListener("mousedown", e => {
-  if (!(e.target as HTMLElement).closest(".dropdown")) {
+// Hide dropdowns when clicking or tapping anywhere outside them
+window.addEventListener("pointerdown", e => {
+  if (!(e.target instanceof Element) || !e.target.closest(".dropdown")) {
+    pointerDownInsideDropdown = false;
     symbolDropdown.style.display = "none";
   }
 });
@@ -276,9 +278,24 @@ window.addEventListener("mousedown", e => {
 // Engine Callbacks to show Dropdowns
 engine.onSymbolClick = (widget, x, y) => {
   activeTargetWidget = widget;
-  symbolDropdown.style.left = `${x}px`;
-  symbolDropdown.style.top = `${y + 20}px`;
+  pointerDownInsideDropdown = false;
   symbolDropdown.style.display = "block";
+
+  const padding = 8;
+  const dropdownW = symbolDropdown.offsetWidth;
+  const dropdownH = symbolDropdown.offsetHeight;
+  const maxLeft = Math.max(padding, window.innerWidth - dropdownW - padding);
+  const maxTop = Math.max(padding, window.innerHeight - dropdownH - padding);
+
+  const left = Math.min(Math.max(x, padding), maxLeft);
+  const preferredTop =
+    y + 20 + dropdownH + padding <= window.innerHeight
+      ? y + 20
+      : y - dropdownH - 12;
+  const top = Math.min(Math.max(preferredTop, padding), maxTop);
+
+  symbolDropdown.style.left = `${left}px`;
+  symbolDropdown.style.top = `${top}px`;
 };
 
 engine.onCloseClick = widget => {
@@ -291,10 +308,18 @@ engine.onCloseClick = widget => {
   widgetCounter.innerText = `${engine.getWidgets().length} / 50 Widgets`;
 };
 
+symbolDropdown.addEventListener("pointerdown", () => {
+  pointerDownInsideDropdown = true;
+});
+
 // Handle Dropdown selections
-symbolDropdown.addEventListener("mousedown", e => {
-  const target = e.target as HTMLElement;
-  if (target.classList.contains("dropdown-item") && activeTargetWidget) {
+symbolDropdown.addEventListener("click", e => {
+  if (e.detail > 0 && !pointerDownInsideDropdown) return;
+  pointerDownInsideDropdown = false;
+
+  const target =
+    e.target instanceof Element ? e.target.closest(".dropdown-item") : null;
+  if (target && activeTargetWidget) {
     const newId = parseInt(target.getAttribute("data-id")!, 10);
 
     if (activeTargetWidget.symbolId !== newId) {

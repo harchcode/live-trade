@@ -41,6 +41,11 @@ body {
   background: var(--scroll-thumb-hover, rgba(255,255,255,0.4));
 }
 
+.dropdown {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
 .dropdown::-webkit-scrollbar {
   width: 4px;
 }

@@ -505,7 +505,7 @@ export class Engine {
     }
 
     if (this.activeWidget) {
-      if (this.isDragging) {
+      if (this.isDragging && e.type !== "pointercancel") {
         const rect = this.canvas.getBoundingClientRect();
         const screenX = e.clientX - rect.left;
         const screenY = e.clientY - rect.top;
@@ -514,9 +514,11 @@ export class Engine {
         const dx = x - this.dragStartX;
         const dy = y - this.dragStartY;
         const distance = Math.sqrt(dx * dx + dy * dy);
+        const screenDistance = distance * this.cameraZoom;
+        const clickThreshold = e.pointerType === "touch" ? 10 : 5;
 
         // Treat short drags as clicks
-        if (distance < 5) {
+        if (screenDistance < clickThreshold) {
           if (this.activeWidget.isHitHeaderClose(x, y)) {
             this.onCloseClick?.(this.activeWidget);
           } else if (this.activeWidget.isHitHeaderSymbol(x, y)) {
